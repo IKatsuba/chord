@@ -138,7 +138,9 @@ brew install ikatsuba/tap/chord
 The package is a small shim around a prebuilt binary for arm64 and x64.
 It requires macOS 15 or later, or Linux with glibc 2.34 or later and a
 readable `/proc`. Linux with musl, including Alpine, is unsupported.
-`chord upgrade` updates it through the package manager that installed it.
+The macOS release binaries are signed with a Developer ID and notarised
+by Apple.
+`chord upgrade` uses the package manager that installed chord.
 
 chord starts agents through `npx`, `uvx` or their own CLI; sign in to
 Claude Code, Codex or Gemini as you normally would.
@@ -156,7 +158,7 @@ blood build chord.main -o build/chord
 
 From the repository root, `blood run dev.main -- chord` builds and runs
 chord from source. Add `--fake` for a scripted agent (requires Deno).
-Run `blood run dev.main -- release --help` for local packaging.
+Run `blood run dev.main -- release --help` for packaging and publishing.
 
 The website runs chord screens and recordings in WebAssembly, drawn by
 wterm. Build and preview it with Deno, `unzip` and `wasm-ld`. On a Mac,

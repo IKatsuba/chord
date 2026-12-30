@@ -1,0 +1,55 @@
+/// A stopped tool can leave a complete answer in its pipe or an old log on disk.
+namespace dev
+
+test "an interrupted submission with accepted stdout cannot reuse a previous ticket" {
+    provide { std.sys.Host, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-interrupted-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let dir = std.sys.Fs.resolve(given)?
+        let log = "$NOTARY_DIR/notarytool-log.json"
+        let stopped = Ended { exit: .Signal { number: 9 }, out: ACCEPTED, err: "PRIVATE" }
+        for reply in [Answer { ended: stopped.clone() }, says("{\"status\":\"Accepted\",\"id\":\"unfinished")] {
+            provide { std.sys.Fs = Within(dir), std.sys.Stdio.Capture, Apple([("xcrun notarytool submit", reply.clone())]), Recorder } {
+                for target in targets() {
+                    std.sys.Fs.make_dir_all(above(target.binary()))?
+                    std.sys.write_text(target.binary(), target.name())?
+                }
+                std.sys.Fs.make_dir_all(NOTARY_DIR)?
+                std.sys.write_text(log, "old")?
+                let why = try { notarise()?; "" } catch { Refused { why } => why.clone(), _ => ? }
+                assert !why.is_empty() && !why.contains("PRIVATE")
+                assert !std.sys.Stdio.Capture.stdout_text()?.contains("PRIVATE")
+                assert !Calls.all().any({ call => words_of(call).starts_with("codesign -dvvv") })
+                assert text_of("$NOTARY_DIR/notarytool.json")? == reply.ended.out
+                if reply.ended.exit is .Signal { .. } {
+                    assert text_of(log)? != "old"
+                    assert text_of("$NOTARY_DIR/notarytool-submit.stderr")? == "PRIVATE"
+                } else {
+                    assert !std.sys.Fs.exists(log)?
+                    assert !Calls.all().any({ call => words_of(call).starts_with("xcrun notarytool log") })
+                }
+            }
+        }
+    }
+}
+
+test "a partial version or a killed Intel binary stops before Linux and leaves no home" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-version-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let dir = std.sys.Fs.resolve(given)?
+        for ended in [Ended { out: "chord 1.2.0" }, Ended { out: "chord 1.2.0\nextra\n" }, Ended { exit: .Signal { number: 9 }, out: "chord 1.2.0\n" }] {
+            provide { std.sys.Fs = Within(dir), std.sys.Stdio.Capture, Apple([("/usr/bin/arch", Answer { ended: ended.clone() })]), Recorder } {
+                for file in [ARM, INTEL] {
+                    std.sys.Fs.make_dir_all(above(file))?
+                    std.sys.write_text(file, "fixture")?
+                }
+                let refused = try { selftest("1.2.0")?; false } catch { Refused { .. } => true, _ => ? }
+                assert refused && Calls.all().len() == 2
+                for call in Calls.all() { assert !std.sys.Fs.exists(above(call.cwd))? }
+            }
+        }
+    }
+}

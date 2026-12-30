@@ -1,22 +1,14 @@
-/// The command line, as docs/design/CHD-861.md has it: its options are read and listed as chord's own are. To read it starts nothing and touches no file.
+/// The command line, as docs/design/CHD-861.md and CHD-862.md have it: its options are read and listed as chord's own are. To read it starts nothing and touches no file.
 namespace dev
 
-const ORDER: [Stage; 4] = [.Build, .Notices, .Pack, .Formula]
-/// In the order in which their stages are looked at.
+/// Those that name stages, in the order in which their stages are looked at.
 const NAMING: [str; 4] = ["skip", "only", "from", "to"]
-
-fn Stage.word(s: Stage) -> str {
-    match s {
-        .Build => "build",
-        .Notices => "notices",
-        .Pack => "pack",
-        .Formula => "formula",
-    }
-}
+/// Those that can be given once.
+const ONCE: [str; 6] = ["skip", "only", "from", "to", "bump", "channel"]
 
 /// What a command line asks for. `Refuse` shows a help and why; `Vague` is told in one line, and nothing is released.
 @derive(Eq, Show)
-enum Asked { Help { text: str }, Refuse { help: str, why: str }, Vague { line: str }, Release { stages: Vec<Stage>, has_npm: bool }, Run { chord: Chord } }
+enum Asked { Help { text: str }, Refuse { help: str, why: str }, Vague { line: str }, Release { chosen: Selection }, Run { chord: Chord } }
 
 /// A run of chord: on the scripted agent or not, in the folder of `--qa` if there is one, and with chord's own words.
 @derive(Eq, Show)
@@ -27,11 +19,14 @@ priv fn help_option() -> chord.cli.Opt { chord.cli.Opt { name: "help", abbr: "h"
 priv fn release_options() -> Vec<chord.cli.Opt> {
     [
         help_option(),
+        chord.cli.Opt { name: "bump", value: "version", help: "major, minor, patch, fix (patch) or an exact version." },
+        chord.cli.Opt { name: "channel", value: "name", help: "Make a pre-release, from the branch of that name." },
+        chord.cli.Opt { name: "dry-run", help: "Do all but notarise and publish; tell what they do." },
         chord.cli.Opt { name: "skip", value: "stages", help: "Leave these stages out (comma-separated)." },
         chord.cli.Opt { name: "only", value: "stages", help: "Run only these stages (comma-separated)." },
         chord.cli.Opt { name: "from", value: "stage", help: "Start at this stage." },
         chord.cli.Opt { name: "to", value: "stage", help: "Stop after this stage." },
-        chord.cli.Opt { name: "without-npm", help: "Leave the npm tarballs out of pack." },
+        chord.cli.Opt { name: "without-npm", help: "Leave the npm tarballs out of pack (local runs)." },
     ]
 }
 
@@ -45,7 +40,7 @@ Usage: blood run dev.main -- <command> [args...]
 The tools of chord's repository, run from its root.
 
 Commands:
-  release [package] [options]             Build and pack a release.
+  release [package] [options]             Publish chord, or only build it.
   chord [--fake] [--qa [name]] [args...]  Run chord from source.
 
 Options:
@@ -61,29 +56,63 @@ fn release_help() -> str {
     """
 Usage: blood run dev.main -- release [package] [options]
 
-Builds and packs chord in build/release/. With no options every stage runs,
-in order. Nothing is signed in to, tagged or uploaded.
+`release chord` alone PUBLISHES chord: to npm, as a tag on GitHub and as a
+draft release there. Nothing begins until every check has passed. To try it
+without publishing add --dry-run. To only build and pack, see Local runs.
 
-build, pack and formula need a Mac with Apple silicon. build also needs
-Homebrew's lld@21 and the Linux containers, made beforehand with
-  deno run --no-remote --no-lock -A tool/linux/box.ts up
-
-Stages:
-  build    the four binaries, each checked
-  notices  NOTICES, checked against tool/notices.json
-  pack     the archives, SHA256SUMS and the npm packages, from the binaries
-  formula  Homebrew's formula, from the archives
+Stages, in order:
+  install   the pinned Blood packages
+  quality   blood lint and the clock tests; blood check and the whole suite
+            too, unless CI passed this commit
+  build     the four binaries, each checked
+  sign      both Mac binaries, with the Developer ID
+  selftest  each binary started with --version
+  notarise  both Mac binaries, by Apple
+  notices   NOTICES, checked against tool/notices.json
+  pack      the archives, SHA256SUMS and the npm packages
+  formula   Homebrew's formula, from the archives
+  publish   npm, the tag and the draft GitHub release
 
 Options:
 ${listed(release_options())}
 
+What it needs:
+  A Mac with Apple silicon and Rosetta, Homebrew's lld@21, Docker, and the
+  Linux containers, made beforehand with
+    deno run --no-remote --no-lock -A tool/linux/box.ts up
+  A release also needs a clean tree, the Developer ID and Apple's key in the
+  keychain. To publish it needs a terminal, main level with origin, and gh
+  signed in. If npm is not signed in, npm login runs first. npm asks you to
+  approve each of the five packages in the browser.
+
+Version:
+  It is the one in core/version.blood, or --bump's. --bump commits the new
+  version and pushes it to origin before the first stage.
+  --channel next makes 1.0.0-next.0, then 1.0.0-next.1, on the branch next.
+  npm's latest stays where it is.
+
+Local runs:
+  A run without sign, notarise, publish, --bump, --channel and --dry-run is
+  local. It signs in to nothing and sends nothing, and its Mac binaries are
+  signed ad hoc. While a release is unfinished such a run goes on with it.
+  Only --only notices never does.
+
+After a break:
+  Run `release chord` again, without --bump. It does what is left.
+  rm -r .release/chord abandons the release. That takes back nothing that is
+  pushed or on npm. Once npm has one of its packages, finish it instead.
+
 Examples:
-  everything:
-    blood run dev.main -- release chord
-  the binaries alone:
-    blood run dev.main -- release chord --only build
-  again from the binaries that are there, without npm:
-    blood run dev.main -- release chord --from notices --without-npm
+  release the next minor version:
+    blood run dev.main -- release chord --bump minor
+  see what that would do:
+    blood run dev.main -- release chord --bump minor --dry-run
+  the next pre-release of 1.0.0, on the branch next:
+    blood run dev.main -- release chord --bump 1.0.0 --channel next
+  only build and pack, here:
+    blood run dev.main -- release chord --only build,notices,pack,formula
+  the same from the binaries that are there, without npm:
+    blood run dev.main -- release chord --only notices,pack --without-npm
 
 """
 }
@@ -152,7 +181,7 @@ priv fn repeated(words: [str]) -> Option<str> {
     let seen: Vec<str> = []
     let at: u64 = 0
     while at < words.len() && words[at] != "--" {
-        for name in NAMING {
+        for name in ONCE {
             let is_bare = words[at] == "--$name"
             if !is_bare && !words[at].starts_with("--$name=") { continue }
             if seen.contains(name) { return .Some(name.clone()) }
@@ -171,10 +200,10 @@ priv fn stages_in(name: str, value: str) -> Vec<Stage> fails { Refused } {
     let out: Vec<Stage> = []
     let words: Vec<str> = if name == "skip" || name == "only" { value.split(",") } else { [value.clone()] }
     for word in words {
-        let .Some(i) = ORDER.find_index({ stage => stage.word() == word }) else {
-            fail Refused { why: "Option \"--$name\" must be of type \"stage\", but got \"$word\". Expected values: ${std.text.join(["\"${stage.word()}\"" for stage in ORDER], ", ")}" }
+        let .Some(i) = STAGES.find_index({ stage => stage.word() == word }) else {
+            fail Refused { why: "Option \"--$name\" must be of type \"stage\", but got \"$word\". Expected values: ${std.text.join(["\"${stage.word()}\"" for stage in STAGES], ", ")}" }
         }
-        out.push(ORDER[i])
+        out.push(STAGES[i])
     }
     out
 }
@@ -191,14 +220,14 @@ priv fn selected(words: Vec<str>) -> Asked fails { chord.cli.Wrong, Refused } {
     if read.outer.has("help") { return .Help { text: release_help() } }
     if repeated(words) is .Some(name) { fail Refused { why: "Option \"--$name\" can only occur once, but was found several times." } }
     if read.outer.has("only") { for name in ["skip", "from", "to"] { if read.outer.has(name) { fail Refused { why: "Option \"--only\" conflicts with option \"--$name\"." } } } }
-    let is_left: Vec<bool> = [true, true, true, true]
+    let is_left: Vec<bool> = [true for _ in STAGES]
     for name in NAMING {
         let .Some(value) = read.outer.value(name) else { continue }
         let named = stages_in(name, value)?
-        for i in 0..4 {
-            let is_named = named.contains(ORDER[i])
+        for i in 0..STAGES.len() {
+            let is_named = named.contains(STAGES[i])
             // One stage alone is named by the last two.
-            let first = ORDER.find_index({ stage => stage == named[0] }) ?? 0
+            let first = STAGES.find_index({ stage => stage == named[0] }) ?? 0
             is_left[i] = is_left[i] && match name {
                 "skip" => !is_named,
                 "only" => is_named,
@@ -207,14 +236,21 @@ priv fn selected(words: Vec<str>) -> Asked fails { chord.cli.Wrong, Refused } {
             }
         }
     }
+    let bump = read.outer.value("bump")
+    if bump is .Some(word) { if !is_version_argument(word) { fail Refused { why: "\"$word\" is neither an exact version (1.2.3) nor one of major, minor, patch, fix." } } }
     let rest = read.rest.clone()
     if rest.len() > 1 { fail Refused { why: "Too many arguments: ${std.text.join(rest.slice(1, rest.len()), " ")}" } }
     if rest.is_empty() { return .Vague { line: "not clear which package to release: blood run dev.main -- release <package> (chord)" } }
     if rest[0] != "chord" { fail Refused { why: "Argument \"package\" must be of type \"package\", but got \"${rest[0]}\". Expected values: \"chord\"" } }
     let stages: Vec<Stage> = []
-    for i in 0..4 { if is_left[i] { stages.push(ORDER[i]) } }
+    for i in 0..STAGES.len() { if is_left[i] { stages.push(STAGES[i]) } }
     if stages.is_empty() { fail Refused { why: "The options leave no stage to run." } }
+    let is_dry = read.outer.has("dry-run")
+    if is_dry && stages == [Stage.Publish] { fail Refused { why: if read.outer.has("only") { "--dry-run stops before publish, so --only publish has nothing to run." } else { "The options leave no stage to run." } } }
+    if bump.is_some() && !stages.contains(Stage.Publish) { fail Refused { why: "--bump needs publish, and these options leave out publish. To try a version, add --dry-run and keep publish." } }
     let has_npm = !read.outer.has("without-npm")
     if !has_npm && !stages.contains(Stage.Pack) { fail Refused { why: "--without-npm leaves npm out of pack, and these options leave out pack." } }
-    .Release { stages: move stages, has_npm }
+    let chosen = Selection { stages: move stages, is_named: read.outer.has("only") || read.outer.has("from"), is_dry, has_npm, bump, channel: read.outer.value("channel") }
+    if !has_npm && !chosen.is_local() { fail Refused { why: "--without-npm is for local runs, and these options make a release." } }
+    .Release { chosen: move chosen }
 }

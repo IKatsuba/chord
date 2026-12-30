@@ -7655,3 +7655,72 @@ tagged tests, and on a Mac they are run by hand before a release. The four:
   and those that take as long after it with their frames.
 - `chord.host.watching`: the first that has it end is told, a silent stop
   is not, and what comes after is dropped.
+
+## CHD-862, lead: how the release signs, notarises and publishes
+
+The model is the Dart release at `dart-final`. Its order, options, words and
+refusals stand unless this entry says otherwise.
+
+Stages: `install`, `quality`, `build`, `sign`, `selftest`, `notarise`,
+`notices`, `pack`, `formula`, `publish`. `build` is Dart's `compile`;
+`notices` and `formula` were part of its `pack`.
+
+- **Local runs.** A run of nothing but `install`, `quality`, `build`,
+  `selftest`, `notices`, `pack` and `formula`, without `--bump`, `--channel`
+  or `--dry-run`, and with no release unfinished, needs no sign-in, guard,
+  lock or state. CI's site build uses `--only notices` this way, and that
+  run alone never looks at a state. Its Mac binaries are signed ad hoc and
+  `pack` says they are not notarised. Everything else is a release.
+- **Only recorded bytes go out.** In a release `pack` takes the Mac binaries
+  only at the sums `notarise` recorded. It unpacks every archive and npm
+  tarball and compares the binary inside with the one it was made from.
+  Dart installed the tarballs with npm; the port's npm has no network.
+- **A dry run changes nothing outside `build/`.** Dart's made the version
+  commit and dropped it, could run `npm login` and submitted to Apple. Ours
+  reads, runs the stages from `install` to `formula` for real except
+  `notarise`, and prints what the bump, `notarise` and `publish` would do.
+  With `--bump` the binaries therefore still say the version of the tree,
+  and it says so. `sign` does use the Developer ID, as in Dart. The run
+  takes the lock and lets it go. Scratch folders in the system's temporary
+  folder are allowed, as npm's box must stand outside the tree. They go when
+  the run returns; one that is killed may leave them, and nothing reads them
+  again. Blood may fill its own caches.
+- **Each stage works on what this release made.** `sign` and `selftest` need
+  `build`, `notarise` needs `sign`, `pack` needs `notarise`, `formula` and
+  `publish` need `pack`. A missing one is refused before anything begins, and
+  a stage that runs clears the later ones that were done. Dart asked this of
+  `pack` and `publish` alone, so a new build could have been tested while an
+  earlier one was published.
+- **An npm publish cut short.** Dart asked npm once and published again. Ours
+  asks for two minutes first, and if the second publish fails waits as after
+  the first. npm takes a version once only, so nothing is published twice.
+  Whatever npm turns out to have must match the tarball's sha512.
+- **`--bump` needs `publish`.** Dart's run without `publish` committed the
+  version and dropped it at the end, by signal handlers if need be. The dry
+  run covers that rehearsal without touching the branch.
+- **A failed push.** Dart kept the version commit for the next run. Ours
+  asks origin first: if it has the commit, the push went through; if it has
+  another, the commit is undone with `git reset --keep` and the state goes;
+  if origin cannot be asked, the commit stays and the next run settles it.
+- **Reading origin.** `git ls-remote` in place of `git fetch`, which writes
+  to the clone.
+- **The identity.** Dart listed the keychain's identities with `security`.
+  Ours signs a throwaway copy of a small binary under `build/` before any
+  other work and reads the team back from the signature. Nothing but
+  `codesign` and `notarytool` touches the keychain, and the key, the
+  certificate and the timestamp service are proven at once.
+- **The version commit** holds `core/version.blood` alone. The saved answers
+  leave the version out. The website's recordings name it, but making them
+  takes a reviewed sum in `BUILDS` first and they are in no package. The end
+  of the run says that they are due, and that `build/release/chord.rb` waits
+  for the tap (CHD-852).
+- **`quality`** asks `gh` whether the job `check` of CI passed for the
+  commit the release starts from. If so it leaves out `blood check` and the
+  suite. `blood lint`, which CI does not run, and the `clock` tests always
+  run. A version commit on top of it does not count as another commit.
+- **The self-test** starts each release binary with `--version` alone, in an
+  empty environment: x64 under Rosetta, Linux in a container without a
+  network. Dart also drove a window, `-p` and `acp` on its fake agent. The
+  release binary may not be started that way here, because its window reads
+  the person's real limits. The live checks do it on `fake.main`.
+- **The state** has format 2, so one that the Dart release left is refused.

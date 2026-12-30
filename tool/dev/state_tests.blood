@@ -1,0 +1,149 @@
+/// The release under way as it is written and read, and what is left of it under a run's options.
+namespace dev
+
+priv fn state_with(done: [Stage]) -> State {
+    let stages: Map<str, Map<str, str>> = Map.new()
+    for stage in done { stages.insert(stage.word(), Map.new()) }
+    State { version: "1.2.0", channel: .None, branch: "main", base: "a".repeat(40), built: "b".repeat(40), stages: move stages }
+}
+
+priv fn with_npm(state: State, all: [(str, Npm)]) -> State {
+    let out = state.clone()
+    for (name, how) in all { out.npm.insert(name.clone(), how) }
+    out
+}
+
+/// The stages up to this one.
+priv fn to_stage(last: Stage) -> Vec<Stage> {
+    let at = STAGES.find_index({ stage => stage == last }) ?? 0
+    [STAGES[i] for i in 0..at + 1]
+}
+
+priv fn from_stage(first: Stage) -> Vec<Stage> {
+    let at = STAGES.find_index({ stage => stage == first }) ?? 0
+    [STAGES[i] for i in at..STAGES.len()]
+}
+
+priv fn left_or_why(state: State, chosen: Selection) -> str {
+    try {
+        let left = left_of(state, chosen)?
+        "${std.text.join([stage.word() for stage in left.cleared], " ")}|${std.text.join([stage.word() for stage in left.stages], " ")}"
+    } catch { Refused { why } => why.clone() }
+}
+
+test "state: what is left are the stages that are not done, of those that the options ask for" {
+    let whole = to_stage(.Publish)
+    assert left_or_why(state_with([]), Selection { stages: whole.clone() }) == "|install quality build sign selftest notarise notices pack formula publish"
+    assert left_or_why(state_with(to_stage(.Sign)), Selection { stages: whole.clone() }) == "|selftest notarise notices pack formula publish"
+    // One left out stays not done, and one that --to leaves out too.
+    assert left_or_why(state_with([.Install]), Selection { stages: [.Install, .Build, .Sign] }) == "|build sign"
+    assert left_or_why(state_with([.Install]), Selection { stages: to_stage(.Quality) }) == "|quality"
+    let at_npm = with_npm(state_with(to_stage(.Formula)), [("@chorded/chord-darwin-arm64", .Answered), ("@chorded/chord-darwin-x64", .Pending)])
+    assert left_or_why(at_npm, Selection { stages: whole.clone() }) == "|publish"
+    // Its own version and channel may be named.
+    assert left_or_why(state_with([.Install]), Selection { stages: to_stage(.Build), bump: .Some("1.2.0") }) == "|quality build"
+    assert left_or_why(State { channel: .Some("next"), ..state_with([]) }, Selection { stages: [.Install], channel: .Some("next") }) == "|install"
+}
+
+test "state: a done stage that is named runs again, and all that is done behind it is done no more" {
+    let packed = state_with(to_stage(.Formula))
+    assert left_or_why(packed, Selection { stages: [.Notices], is_named: true }) == "notices pack formula|notices"
+    assert left_or_why(packed, Selection { stages: from_stage(.Notarise), is_named: true }) == "notarise notices pack formula|notarise notices pack formula publish"
+    // Those named that are not done yet run, and what is done behind the first done one runs again.
+    assert left_or_why(state_with([.Install, .Build]), Selection { stages: from_stage(.Quality), is_named: true }) == "build|quality build sign selftest notarise notices pack formula publish"
+    // One that runs for the first time clears what works on it, and leaves the rest.
+    let hollow = state_with([.Install, .Quality, .Sign, .Selftest, .Notarise, .Notices, .Pack, .Formula])
+    for is_named in [false, true] { assert left_or_why(hollow, Selection { stages: [.Build], is_named }) == "sign selftest notarise pack formula|build" }
+    assert left_or_why(hollow, Selection { stages: to_stage(.Publish) }) == "sign selftest notarise pack formula|build sign selftest notarise pack formula publish"
+    assert left_or_why(with_npm(hollow, [(PACKAGE, .Pending)]), Selection { stages: [.Build] }).starts_with("sign, selftest, notarise, pack and formula cannot run again: npm has chord 1.2.0's bytes, or may have them")
+    for how in [Npm.Pending, .Sent, .Answered] {
+        let count: u64 = if how is .Answered { 1 } else { 0 }
+        assert left_or_why(with_npm(packed, [(PACKAGE, how)]), Selection { stages: from_stage(.Notices), is_named: true }) == "notices, pack and formula cannot run again: npm has chord 1.2.0's bytes, or may have them, and chord 1.2.0 is in progress (done install, quality, build, sign, selftest, notarise, notices, pack, formula; npm $count of 5); rm -r .release/chord abandons it"
+        assert left_or_why(with_npm(packed, [(PACKAGE, how)]), Selection { stages: [.Publish], is_named: true }) == "|publish"
+    }
+}
+
+test "state: what does not go with a release under way is refused, with the way out" {
+    let now = "chord 1.2.0 is in progress (done install; npm 0 of 5)"
+    let on = "`blood run dev.main -- release chord` continues it; rm -r .release/chord abandons it"
+    let whole = to_stage(.Publish)
+    let state = state_with([.Install])
+    assert left_or_why(state, Selection { stages: whole.clone(), is_dry: true }) == "--dry-run is refused while $now: $on"
+    for bump in ["1.3.0", "patch"] { assert left_or_why(state, Selection { stages: whole.clone(), bump: .Some(bump.clone()) }) == "--bump $bump is refused while $now: $on" }
+    assert left_or_why(state, Selection { stages: whole.clone(), has_npm: false }) == "--without-npm is refused while $now: $on"
+    assert left_or_why(state_with([]), Selection { stages: whole.clone(), channel: .Some("next") }) == "--channel next is not chord 1.2.0 is in progress (done nothing; npm 0 of 5)'s channel, none; rm -r .release/chord abandons it"
+    assert left_or_why(state_with(to_stage(.Notices)), Selection { stages: [.Publish], is_named: true }) == "publish needs pack's output; pack is not done in chord 1.2.0"
+    assert left_or_why(state_with(to_stage(.Notices)), Selection { stages: [.Formula, .Publish] }) == "formula needs pack's output; pack is not done in chord 1.2.0"
+    assert left_or_why(state, Selection { stages: from_stage(.Sign), is_named: true }) == "sign needs build's output; build is not done in chord 1.2.0"
+    assert left_or_why(state_with(to_stage(.Pack)), Selection { stages: [.Build, .Notarise], is_named: true }) == "notarise needs sign's output; sign is not done in chord 1.2.0"
+    // Cleared and not run again: what is there is of other notices.
+    assert left_or_why(state_with(to_stage(.Pack)), Selection { stages: [.Notices, .Publish], is_named: true }) == "publish needs pack's output; pack is not done in chord 1.2.0"
+}
+
+test "state: it is finished once npm answers for all, the tag is on origin and the draft made" {
+    let all = with_npm(state_with([]), [(name.clone(), Npm.Answered) for name in npm_names()])
+    let done = State { tag: .Some(.Pushed), draft: .Some(Draft { is_made: true, url: "u" }), ..all.clone() }
+    assert done.is_finished() && !State { tag: .Some(.Made), ..done.clone() }.is_finished() && !State { draft: .Some(Draft { is_made: false }), ..done.clone() }.is_finished() && !State { draft: .None, ..done.clone() }.is_finished()
+    assert !with_npm(done, [(PACKAGE, .Sent)]).is_finished()
+    let fewer = done.clone()
+    let _ = fewer.npm.remove("@chorded/chord-linux-x64")
+    assert !fewer.is_finished()
+}
+
+/// A disk on which nothing gets its name any more.
+layer Unnamed: std.sys.Fs needs { std.sys.Fs } {
+    fn rename_os(_from: std.path.OsPath, _to: std.path.OsPath) fails { std.sys.IoError } { fail std.sys.io(.Denied, "rename") }
+    ..
+}
+
+test "state: it is written whole or not at all, and read back as it was" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-state-")?
+        let root = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        provide { std.sys.Fs = Within(root) } {
+            assert read_state()?.is_none()
+            let full = State { commit: .Some(VersionCommit { step: .Made, sum: "s", sha: "c" }), tag: .Some(.Pending), draft: .Some(Draft { is_made: false }), ..with_npm(state_with([.Install, .Build]), [("@chorded/chord", .Sent)]) }
+            full.stages.insert("sign", { let sums: Map<str, str> = Map.new(); sums.insert("build/release/x", "1"); sums })
+            write_state(full)?
+            assert read_state()? == .Some(full.clone())
+            let text = std.sys.Fs.read(STATE_FILE)?
+            provide { Unnamed } { assert (try write_state(state_with([]))) is .Err(_) }
+            assert std.sys.Fs.read(STATE_FILE)? == text && std.sys.Fs.list(STATE_DIR)?.len() == 1
+            // Of a kill: it is no state, and in nobody's way.
+            std.sys.Fs.write("$STATE_FILE.tmp", std.bytes.of_str("{\"half\":"))?
+            assert read_state()? == .Some(full.clone())
+            write_state(state_with([]))?
+            assert read_state()? == .Some(state_with([]))
+            clear_state()?
+            assert read_state()?.is_none() && !std.sys.Fs.exists(STATE_DIR)?
+            clear_state()?
+        }
+    }
+}
+
+test "state: one that cannot be read is refused by its name, and stays as it is" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-state-")?
+        let root = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        provide { std.sys.Fs = Within(root) } {
+            let text = std.json.encode_pretty(state_with([.Install]))
+            let other = "has format null; this release reads format 2"
+            let cases = [
+                ("{\"format\": 1, \"package\": \"chord\"}", "has format 1; this release reads format 2"), ("{\"format\": \"2\"}", "has format \"2\"; this release reads format 2"),
+                ("null", other.clone()), ("[]", other.clone()), ("\"state\"", other.clone()), ("{}", other.clone()), ("{", "is not JSON"), ("", "is not JSON"), (text[..text.len() - 1].clone(), "is not JSON"), ("$text x", "is not JSON"),
+                ("{\"format\": 2}", "is not a release's state: "), (text.replace("\"built\"", "\"bilt\""), "is not a release's state: field `built`"), (text.replace("\"npm\": {}", "\"npm\": {\"a\": \"Gone\"}"), "is not a release's state: field `npm`"),
+                (text.replace("\"draft\": null", "\"draft\": {\"is_made\": \"Pushed\"}"), "is not a release's state: field `is_made`"), (text.replace("\"tag\": null", "\"tag\": \"Sent\""), "is not a release's state: field `tag`"),
+                (text.replace("\"install\"", "\"compile\""), "is not a release's state: there is no stage \"compile\""),
+            ]
+            std.sys.Fs.make_dir_all(STATE_DIR)?
+            for (written, want) in cases {
+                std.sys.write_text(STATE_FILE, written)?
+                let why = try { "${read_state()?.is_some()}" } catch { Refused { why } => why.clone(), _ => ? }
+                assert why.starts_with(".release/chord/state.json $want") && why.ends_with("; rm -r .release/chord abandons it")
+                assert text_of(STATE_FILE)? == written
+            }
+        }
+    }
+}

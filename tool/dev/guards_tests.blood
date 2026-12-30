@@ -1,0 +1,199 @@
+/// Each guard of a release that begins: what it refuses, and that nothing which changes anything is started then.
+namespace dev
+
+/// What a guard asks, without the names that differ.
+priv fn kind_of(call: Call) -> str {
+    let words = words_of(call)
+    if words.starts_with("npm view @chorded/chord") { return "free" }
+    match call.program {
+        "npm" => if call.args[0] == "view" { "npm pin" } else { words },
+        "curl" => "pypi pin",
+        "/usr/bin/which" => "which",
+        "git" => {
+            let at: u64 = if call.args[0].starts_with("--") { 1 } else { 0 }
+            "git ${call.args[at]}"
+        },
+        _ => words,
+    }
+}
+
+/// The guards of a release that begins, in the clone of `box`, with these answers changed.
+priv fn guarded(box: str, plan: Plan, changed: Vec<(str, Ended)>, at: Around = Around {}) -> Guarded needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys, std.os.Libc } fails { std.Malformed } { judged(box, .Begins { plan: plan.clone() }, changed, at)? }
+
+priv fn whole_plan() -> Plan { Plan { version: "1.2.0", current: "1.2.0", stages: [stage for stage in STAGES] } }
+
+test "guards: a release passes them in this order, reads alone, and signs in to npm last" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-guards-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        cloned_in(box)?
+        let got = guarded(box, whole_plan(), [])?
+        assert got.why == "" && got.out == "" && !got.calls.any({ call => changes(call) })
+        let kinds: Vec<str> = []
+        for call in got.calls {
+            let kind = kind_of(call)
+            if kinds.is_empty() || kinds[kinds.len() - 1] != kind { kinds.push(kind) }
+        }
+        let quiet = "--cache=build/npm-cache --logs-max=0 --no-update-notifier"
+        // The pins stand in the table's order, npx's and uvx's among each other.
+        assert kinds.filter({ kind => !kind.ends_with(" pin") }) == [
+            "git status", "free", "git remote", "git symbolic-ref", "git rev-parse", "git ls-remote", "git rev-parse", "git ls-remote", "gh auth status --hostname github.com", "gh release view v1.2.0 --repo IKatsuba/chord --json isDraft,url --jq if .isDraft then .url else \"published\" end", "which",
+            "brew --prefix lld@21", "docker container inspect --format {{.State.Running}} {{len .NetworkSettings.Networks}} chord-blood-arm64", "arch -x86_64 /usr/bin/true", "docker image inspect --format {{.Id}} chord-blood:arm64",
+            "tar --version", "which", "xcrun notarytool history --keychain-profile roost-notary",
+            "codesign --force --sign Developer ID Application:  --options runtime --timestamp --identifier dev.katsuba.chord build/trial/true", "codesign --verify --strict build/trial/true", "codesign -dvv build/trial/true", "codesign -d --entitlements - --xml build/trial/true",
+            "npm whoami $quiet",
+        ]
+        let pins = chord.agents.known().filter({ agent => agent.runner is .Npx | .Uvx })
+        assert got.calls.count({ call => call.program == "curl" || call.program == "npm" && call.args[0] == "view" }) == pins.len() + 5
+        assert got.calls.any({ call => words_of(call) == "npm view @agentclientprotocol/claude-agent-acp@0.119.1 version $quiet" })
+        assert got.calls.any({ call => words_of(call) == "curl -q --silent --proto =https --max-time 30 --output /dev/null --write-out %{http_code} https://pypi.org/pypi/fast-agent-acp/0.11.2/json" })
+        assert !std.sys.Fs.exists("$box/chord/build/trial")?
+
+        // One that stops before publish asks neither origin nor GitHub, and needs no terminal.
+        let short = guarded(box, Plan { stages: [.Notices], ..whole_plan() }, [], Around { is_there: false })?
+        assert short.why == "" && !short.calls.any({ call => call.program == "gh" || call.program == "docker" || call.program == "codesign" || call.program == "git" && call.args[0] == "ls-remote" })
+        // A new version, where the file's is on npm.
+        assert guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [], Around { on_npm: ["@chorded/chord@1.2.0"] })?.why == ""
+        // A repository of the same name in another case, named for gh too.
+        assert guarded(box, whole_plan(), [("git remote", Ended { out: "https://github.com/ikatsuba/Chord\n" })], Around { env: [("GH_REPO", "ikatsuba/chord"), ("GH_HOST", "github.com")] })?.why == ""
+    }
+}
+
+test "guards: what does not hold is refused by its name, nothing is changed by then, and no account or password is told" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-guards-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let head = cloned_in(box)?
+        let secret = failing("error for SECRET\n")
+        let other = "a release that publishes tags origin and drafts its GitHub release there, and chord is released from IKatsuba/chord; "
+        let cases: Vec<(str, Ended, str)> = [
+            ("git --no-optional-locks status", Ended { out: "?? stray\n" }, "the tree is not clean:\n?? stray"),
+            ("npm view @chorded/chord@", failing("npm error code ETIMEDOUT\nSECRET\n"), "npm view @chorded/chord@1.2.0 version failed: ETIMEDOUT"),
+            ("npm view @chorded/chord@", Ended { out: "SECRET\n" }, "npm view @chorded/chord@1.2.0 answered with another version"),
+            ("npm view @chorded/cursor-cloud-acp@0.2.0", failing("npm error code E404\n"), "npm has no @chorded/cursor-cloud-acp@0.2.0, which core/agents.blood pins: release @chorded/cursor-cloud-acp first, or pin a version npm has"),
+            ("curl", Ended { out: "404" }, "PyPI has no fast-agent-acp@0.11.2, which core/agents.blood pins: pin a version PyPI has"),
+            ("curl", Ended { out: "503" }, "PyPI did not answer for fast-agent-acp@0.11.2: status 503"),
+            ("curl", Ended { exit: .Code { code: 6 }, out: "000", err: "SECRET" }, "PyPI did not answer for fast-agent-acp@0.11.2"),
+            ("git remote get-url origin", Ended { out: "https://SECRET@github.com/IKatsuba/chord.git\n" }, "${other}origin is another: see git remote -v"),
+            ("git remote get-url --push", Ended { out: "git@github.com:IKatsuba/chord.git\nhttps://github.com/x/mirror.git\n" }, "${other}origin's push is another: see git remote -v"),
+            ("git symbolic-ref", Ended { out: "next\n" }, "a release that publishes runs from main; HEAD is next"),
+            ("git symbolic-ref", failing("fatal"), "a release that publishes runs from main; HEAD is $head"),
+            ("git ls-remote origin refs/heads/main", Ended { out: "ffffffffffffffffffffffffffffffffffffffff\trefs/heads/main\n" }, "main is not origin/main: main is $head, origin/main is ffffffffffffffffffffffffffffffffffffffff"),
+            ("git ls-remote origin refs/heads/main", Ended { out: "ffffffffffffffffffffffffffffffffffffffff\trefs/heads/x/refs/heads/main\n" }, "main is not origin/main: main is $head, origin/main is nothing"),
+            ("git ls-remote origin refs/tags/v1.2.0", Ended { out: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\trefs/tags/v1.2.0^{}\n" }, "v1.2.0 is a tag on origin already: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"),
+            ("git rev-parse -q --verify refs/tags/v1.2.0", Ended { out: "$head\n" }, "v1.2.0 is a tag already"),
+            ("git rev-parse -q --verify refs/tags/v1.2.0", Ended { exit: .Code { code: 128 }, err: "SECRET" }, "git does not say whether v1.2.0 is a tag here"),
+            ("git --no-optional-locks", secret.clone(), "git --no-optional-locks status --porcelain --untracked-files=all ended with 1"),
+            ("git remote get-url", secret.clone(), "git remote get-url origin ended with 1"),
+            ("git rev-parse --verify HEAD", secret.clone(), "git rev-parse --verify HEAD^{commit} ended with 1"),
+            ("git ls-remote", secret.clone(), "git ls-remote origin refs/heads/main ended with 1"),
+            ("git ls-remote origin refs/tags", secret.clone(), "git ls-remote origin refs/tags/v1.2.0^{} ended with 1"),
+            ("codesign -dvv", secret.clone(), "codesign -dvv build/trial/true ended with 1"),
+            ("codesign -d --entitlements", secret.clone(), "codesign -d --entitlements - --xml build/trial/true ended with 1"),
+            ("gh auth status", secret.clone(), "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in"),
+            ("gh release view", Ended { out: "https://github.com/IKatsuba/chord/releases/tag/untagged-1\n" }, "v1.2.0 has a draft release on GitHub already"),
+            ("git ls-remote origin refs/tags/v1.2.0", Ended { out: "${head}\trefs/tags/v1." }, "git ls-remote origin refs/tags/v1.2.0^{} gave an answer that is no reference"),
+            ("git ls-remote origin refs/tags/v1.2.0", Ended { out: "SECRET\n" }, "git ls-remote origin refs/tags/v1.2.0^{} gave an answer that is no reference"),
+            ("gh release view", Ended { out: "published\n" }, "v1.2.0 is a release on GitHub that is no draft"),
+            ("gh release view", secret.clone(), "gh does not say whether v1.2.0 has a draft release"),
+            ("gh release view", Ended { out: "https://github.com/x/SECRET/releases/1\n" }, "gh gave no address of a draft of v1.2.0"),
+            ("/usr/bin/which ditto", failing(""), "ditto is not on PATH, and notarise needs it"),
+            ("docker container", Ended { out: "true 1\n" }, "the Linux container chord-blood-arm64 is not up: deno run --no-remote --no-lock -A tool/linux/box.ts up"),
+            ("docker container", failing("no such container"), "the Linux container chord-blood-arm64 is not up: deno run --no-remote --no-lock -A tool/linux/box.ts up"),
+            ("docker image", failing("no such image"), "the image chord-blood:arm64 is missing, and selftest starts the Linux binaries in it: deno run --no-remote --no-lock -A tool/linux/box.ts up"),
+            ("arch", failing("Bad CPU type"), "Rosetta is missing, and selftest starts the binary for Intel Macs: softwareupdate --install-rosetta"),
+            ("tar", Ended { out: "tar (GNU tar) 1.35\n" }, "tar is not macOS's bsdtar"),
+            ("/usr/bin/which npm", Ended { out: "/SECRET/bin/npm\n" }, "the npm on PATH is in no folder of npm"),
+            ("/usr/bin/which node", Ended { out: "/SECRET/bin/node\n" }, "node: No such file or directory"),
+            ("brew", Ended { out: "/nowhere\n" }, "ld64.lld is missing: brew install lld@21"),
+            ("xcrun", secret.clone(), "`xcrun notarytool history --keychain-profile roost-notary` failed: without it nothing can be notarised"),
+            ("codesign --force", failing("Developer ID Application: : no identity found\n"), "codesign failed for build/trial/true: the keychain has no Developer ID Application identity"),
+            ("codesign --force", failing("Developer ID Application: : ambiguous (matches \"SECRET\" and \"SECRET\")\n"), "codesign failed for build/trial/true: the keychain has more than one Developer ID Application identity"),
+            ("codesign --force", failing("The timestamp service is not available.\n"), "codesign failed for build/trial/true: Apple's timestamp service did not answer"),
+            ("codesign --force", secret.clone(), "codesign failed for build/trial/true: `codesign --force --sign \"Developer ID Application: \"` on a file of yours says why"),
+            ("codesign --verify", secret.clone(), "build/trial/true does not verify"),
+            ("codesign -dvv", Ended { err: SIGNED.replace("Identifier=YQ8ZD2KZ3T", "Identifier=SECRET") }, "build/trial/true is not signed with the Developer ID of team YQ8ZD2KZ3T"),
+            ("codesign -dvv", Ended { err: SIGNED.replace("Authority=Developer ID Application", "Authority=Apple Development") }, "build/trial/true is not signed with the Developer ID of team YQ8ZD2KZ3T"),
+            ("codesign -dvv", Ended { err: SIGNED.replace("(runtime)", "(none)") }, "build/trial/true has no hardened runtime"),
+            ("codesign -dvv", Ended { err: SIGNED.replace("Timestamp=", "Signed Time=") }, "build/trial/true has no secure timestamp"),
+            ("codesign -dvv", Ended { err: SIGNED.replace("Timestamp=30 Dec 2026", "Timestamp= ") }, "build/trial/true has no secure timestamp"),
+            ("codesign -d --entitlements", Ended { out: "<?xml version=\"1.0\"?><plist><dict/></plist>" }, "build/trial/true carries entitlements, and chord needs none"),
+        ]
+        for (start, ended, want) in cases {
+            let got = guarded(box, whole_plan(), [(start.clone(), ended.clone())])?
+            assert got.why == want && !got.why.contains("SECRET") && !got.out.contains("SECRET")
+            assert !got.calls.any({ call => changes(call) })
+        }
+        for ended in [failing(""), Ended { out: "false\n" }, Ended { exit: .Signal { number: 9 }, out: "true\n" }] {
+            let unsigned = guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [("git config", ended.clone())], Around { on_npm: ["@chorded/chord@1.2.0"] })?
+            assert unsigned.why == "commit.gpgsign is not on in git's settings, and the version commit has to be signed" && !unsigned.calls.any({ call => changes(call) })
+        }
+        let npm_name = "@chorded/chord-linux-x64@1.3.0"
+        assert guarded(box, whole_plan(), [], Around { on_npm: ["@chorded/chord@1.2.0"] })?.why == "@chorded/chord@1.2.0 is on npm already"
+        assert guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [])?.why == "@chorded/chord@1.2.0 is not published yet; `blood run dev.main -- release chord` without --bump finishes it"
+        assert guarded(box, Plan { version: "1.3.0", ..whole_plan() }, [], Around { on_npm: ["@chorded/chord@1.2.0", npm_name.clone()] })?.why == "$npm_name is on npm already"
+        assert guarded(box, Plan { version: "1.2.0-next.0", ..whole_plan() }, [], Around { on_npm: ["@chorded/chord@1.2.0"] })?.why == "a release on channel next publishes only from branch next; HEAD is main"
+        // The main package first, then the others in their order.
+        assert guarded(box, whole_plan(), [], Around { on_npm: ["$each@1.2.0" for each in npm_names()] })?.why == "@chorded/chord@1.2.0 is on npm already"
+        let some = [each.clone() for each in npm_names() if each != PACKAGE]
+        assert guarded(box, whole_plan(), [], Around { on_npm: ["$each@1.2.0" for each in some] })?.why == "${some[0]}@1.2.0 is on npm already"
+        assert guarded(box, whole_plan(), [], Around { env: [("GH_REPO", "x/SECRET")] })?.why == "GH_REPO is another repository; a release drafts in IKatsuba/chord alone"
+        assert guarded(box, whole_plan(), [], Around { env: [("GH_HOST", "SECRET")] })?.why == "GH_HOST is another host; a release drafts on github.com alone"
+        assert guarded(box, whole_plan(), [], Around { node: "x" })?.why == "the node on PATH is not the one that was reviewed: ${node_sum()}"
+        // One that is on no commit is a tag all the same.
+        git("$box/chord", "tag v1.2.0 HEAD^{tree}")?
+        assert guarded(box, whole_plan(), [])?.why == "v1.2.0 is a tag already"
+        git("$box/chord", "tag -d v1.2.0")?
+        // Before anything is asked of a network.
+        let nobody = guarded(box, whole_plan(), [], Around { is_there: false })?
+        assert nobody.why == "npm publish asks in the terminal to authorise each publish; run this with stdin and stdout on a terminal" && nobody.calls.len() == 1
+        for file in std.sys.Fs.list(box)? { assert !file.name.starts_with("chord-npm-") }
+    }
+}
+
+test "guards: origin is ours by any of its addresses, and by no other" {
+    for url in ["git@github.com:IKatsuba/chord.git", "git@github.com:IKatsuba/chord", "https://github.com/IKatsuba/chord.git", "https://github.com/IKatsuba/chord/", "ssh://git@github.com/IKatsuba/chord.git"] { assert is_our_repository(url) }
+    for url in ["git@github.com:IKatsuba/chorded-tui.git", "https://github.com/someone/chord.git", "https://gitlab.com/IKatsuba/chord.git", "/local/origin.git", "", "https://github.com/IKatsuba/chord.git/x", "http://github.com/IKatsuba/chord"] { assert !is_our_repository(url) }
+}
+
+/// npm's sign-in with these answers to `npm whoami` in turn, and this end of `npm login`.
+layer Person(knows: Vec<bool>, login: u8): Answers {
+    let asked: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex<u64>(0)
+    fn to(call: Call) -> Answer {
+        if call.args[0] == "login" { return Answer { ended: Ended { exit: .Code { code: login } } } }
+        let at = std.sync.Shared.with_mutex(asked) { mut count =>
+            count += 1
+            count - 1
+        }
+        if knows[at] { says("SECRET\n") } else { Answer { ended: failing("npm error code ENEEDAUTH\nSECRET\n") } }
+    }
+}
+
+test "guards: npm login runs once, on a terminal alone, and never in a dry run" {
+    provide { std.sys.Host } {
+        let told = "npm whoami failed; npm login will use this terminal and may open a browser.\nnpm may save credentials and registry settings.\n"
+        let cases: Vec<(Vec<bool>, u8, bool, bool, str, str, str)> = [
+            ([true], 0, false, false, "whoami", "", ""),
+            ([false], 0, false, false, "whoami", "", "npm login needs stdin and stdout on a terminal; rerun this release in a terminal."),
+            ([false, true], 0, true, false, "whoami login whoami", told.clone(), ""),
+            ([false, true], 1, true, false, "whoami login", told.clone(), "npm login did not complete; release stopped"),
+            ([false, false], 0, true, false, "whoami login whoami", told, "npm whoami still failed after login; release stopped"),
+            ([false], 0, true, true, "whoami", "dry run: would run npm login: npm whoami failed\n", ""),
+        ]
+        for (knows, login, is_there, is_dry, asked, out, want) in cases {
+            provide { std.sys.Stdio.Capture, At(is_there), Person(knows.clone(), login), Recorder } {
+                let why = try {
+                    npm_signed_in(is_dry)?
+                    ""
+                } catch { Refused { why } => why.clone(), _ => ? }
+                let calls = Calls.all()
+                assert why == want && std.sys.Stdio.Capture.stdout_text()? == out && std.text.join([call.args[0].clone() for call in calls], " ") == asked
+                for call in calls { if call.args[0] == "login" { assert call == Call { program: "npm", args: ["login"], way: .Handed } } }
+            }
+        }
+    }
+}

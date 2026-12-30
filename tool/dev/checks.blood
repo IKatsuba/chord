@@ -1,13 +1,26 @@
 /// Whether a binary is what it is for.
 namespace dev
 
+/// core/version.blood's version.
 fn version_of(source: str) -> str fails { Refused } {
-    let mark = "pub const VERSION: str = \""
-    for line in source.split("\n") { if line.starts_with(mark) && line.ends_with("\"") && line.len() > mark.len() + 1 {
-        let its = line[mark.len()..line.len() - 1].clone()
-        if !its.contains("\"") { return its }
-    } }
+    for line in source.split("\n") { if version_in_line(line) is .Some(its) { return its.clone() } }
     fail Refused { why: "core/version.blood has no VERSION" }
+}
+
+/// core/version.blood with this version in place of its own, and all else as it was.
+fn with_version(source: str, version: str) -> str fails { Refused } {
+    let lines = source.split("\n")
+    let at = lines.find_index({ line => version_in_line(line).is_some() }) ?? fail Refused { why: "core/version.blood has no VERSION" }
+    lines[at] = "$VERSION_MARK$version\""
+    std.text.join(lines, "\n")
+}
+
+const VERSION_MARK: str = "pub const VERSION: str = \""
+
+priv fn version_in_line(line: str) -> Option<str> {
+    if !line.starts_with(VERSION_MARK) || !line.ends_with("\"") || line.len() <= VERSION_MARK.len() + 1 { return .None }
+    let its = line[VERSION_MARK.len()..line.len() - 1].clone()
+    if its.contains("\"") { .None } else { .Some(its) }
 }
 
 /// Whether the bytes have the text in them.
@@ -46,7 +59,7 @@ priv fn number_at(parts: [str], i: u64) -> str {
     parts[i][at..].clone()
 }
 
-priv fn is_digits(s: str) -> bool { !s.is_empty() && std.bytes.of_str(s).all({ c => c >= '0' && c <= '9' }) }
+fn is_digits(s: str) -> bool { !s.is_empty() && std.bytes.of_str(s).all({ c => c >= '0' && c <= '9' }) }
 
 priv fn is_hex(s: str) -> bool { s.starts_with("0x") && s.len() > 2 && std.enc.is_lower_hex(s[2..]) }
 
@@ -89,7 +102,7 @@ fn checked(target: Target, binary: str) -> str needs { Programs, std.sys.Env, st
     if !kind.contains(target.kind) { fail Refused { why: "$binary is no ${target.kind}: $kind" } }
     if target.os is .Linux { return elf_needs(target, kind, said("objdump", ["-p", binary.clone()])?)? }
     said("codesign", ["--verify", "--strict", binary.clone()])?
-    let signed = ran(Call { program: "codesign", args: ["-dv", binary.clone()] })?
+    let signed = ran(Call { program: "codesign", args: ["-dv", binary.clone()] }, true)?
     if !"${signed.out}\n${signed.err}".lines().contains("Identifier=$IDENTIFIER") { fail Refused { why: "$binary is not signed as $IDENTIFIER" } }
     let libraries = libraries_of(said("otool", ["-L", binary.clone()])?)
     if libraries != target.libraries { fail Refused { why: "$binary needs ${std.text.join(libraries, ", ")}, not the system's own library alone" } }

@@ -7,10 +7,10 @@ test "walling: what is dialled and sent is counted once, and nothing is waited f
             let server = std.sys.Net.listen(at, std.sys.ListenOptions {})?
             defer std.sys.Net.close_quiet(move server)
             std.sys.Net.set_nonblocking(server, true)?
-            assert dialled(server)? == 0
+            assert dialled(server, 0)? == 0
             let port = std.sys.Net.local_port(server)?
             for _ in 0..2 { std.sys.Net.close(std.sys.Net.connect(if at.is_v4() { std.sys.SocketAddr.localhost(port) } else { std.sys.SocketAddr.localhost_v6(port) }, .None)?)? }
-            assert dialled(server)? == 2 && dialled(server)? == 0
+            assert dialled(server, 2)? == 2 && dialled(server, 1)? == 0
         }
         let mailbox = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
         defer std.sys.Net.close_quiet(move mailbox)

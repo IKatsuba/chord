@@ -1855,3 +1855,10 @@ test "a request in work that the agent began itself waits from when it came, as 
     h.allows()
     assert h.waited() == ""
 }
+
+/// How many choices an open picker lists, and in how many rows; both 0 where it has no list.
+fn Window.listed(w: Window) -> Option<(u64, u64)> {
+    if !w.has_picker() { return .None }
+    if w.picker is .Some(p) { if p.list is .Some(list) { return .Some((list.ids.len(), list.choices.height())) } }
+    .Some((0, 0))
+}

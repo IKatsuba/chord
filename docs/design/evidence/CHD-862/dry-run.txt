@@ -1,0 +1,72 @@
+$ release chord --bump minor --dry-run
+chord 1.3.0, dry run: checking before anything begins
+dry run: would run npm login: npm whoami failed
+chord 1.3.0, dry run: every check passed
+dry run: would commit chore: chord v1.3.0 and push it to origin main
+dry run: the tree stays at 1.2.0, so what is built here says 1.2.0
+==> install (1 of 10)
+==> install done
+==> quality (2 of 10)
+CI passed 6b53fa6ab: blood check and the suite are left out
+==> quality done
+==> build (3 of 10)
+build/release/darwin-arm64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 30 bytes
+build/release/darwin-x64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 29 bytes
+build/release/linux-x64/chord: for glibc 2.17 and later, 15 bytes
+build/release/linux-arm64/chord: for glibc 2.17 and later, 15 bytes
+==> build done
+==> sign (4 of 10)
+signed build/release/darwin-arm64/chord as dev.katsuba.chord, with the Developer ID of team YQ8ZD2KZ3T
+signed build/release/darwin-x64/chord as dev.katsuba.chord, with the Developer ID of team YQ8ZD2KZ3T
+==> sign done
+==> selftest (5 of 10)
+self-tested build/release/darwin-arm64/chord
+self-tested build/release/darwin-x64/chord
+self-tested build/release/linux-x64/chord
+self-tested build/release/linux-arm64/chord
+==> selftest done
+==> notarise (6 of 10)
+dry run: would send both Mac binaries to Apple and wait for its answer
+==> notarise done
+==> notices (7 of 10)
+build/release/NOTICES
+==> notices done
+==> pack (8 of 10)
+packed build/release/archives and build/release/npm
+npm for @chorded/chord-darwin-arm64: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord-darwin-arm64: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord-darwin-arm64: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord-darwin-arm64: global settings <box>/home/global.npmrc, there
+npm for @chorded/chord-darwin-x64: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord-darwin-x64: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord-darwin-x64: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord-darwin-x64: global settings <box>/home/global.npmrc, there
+npm for @chorded/chord-linux-x64: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord-linux-x64: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord-linux-x64: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord-linux-x64: global settings <box>/home/global.npmrc, there
+npm for @chorded/chord-linux-arm64: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord-linux-arm64: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord-linux-arm64: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord-linux-arm64: global settings <box>/home/global.npmrc, there
+npm for @chorded/chord: builtin settings <box>/app/npm/npmrc, not there
+npm for @chorded/chord: project settings <box>/home/prefix/.npmrc, not there
+npm for @chorded/chord: user settings <box>/home/user.npmrc, there
+npm for @chorded/chord: global settings <box>/home/global.npmrc, there
+packed build/release/tgz
+these Mac binaries are not notarised: for this machine, not for a release
+==> pack done
+==> formula (9 of 10)
+build/release/chord.rb
+==> formula done
+==> publish (10 of 10)
+dry run: would run npm publish --access public build/release/tgz/chorded-chord-darwin-arm64-1.3.0.tgz
+dry run: would run npm publish --access public build/release/tgz/chorded-chord-darwin-x64-1.3.0.tgz
+dry run: would run npm publish --access public build/release/tgz/chorded-chord-linux-x64-1.3.0.tgz
+dry run: would run npm publish --access public build/release/tgz/chorded-chord-linux-arm64-1.3.0.tgz
+dry run: would run npm publish --access public build/release/tgz/chorded-chord-1.3.0.tgz
+dry run: would tag v1.3.0 and push the tag
+dry run: would draft the GitHub release v1.3.0 with 5 files
+==> publish done
+dry run: chord 1.3.0 is not published; only build/ has changed
+--- stderr

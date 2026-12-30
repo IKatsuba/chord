@@ -223,10 +223,3 @@ pub fn Window.texts(mut w: Window, move t: chord.transcript.Transcript, width: u
     }
     out
 }
-
-/// An entry of a turn that runs, as it is drawn alone: for the comparison with the Dart app. `beside` are the agents of the window, in their colours' order.
-pub fn entry_drawn(body: chord.transcript.Body, look: Look, width: u64, agent: str, is_open: bool, beside: Vec<str> = [], key: str = "", is_low: bool = false) -> cellkit.Rows {
-    let r = entry_rows(body, .Live, .{}, look, width, agent, Detail { is_open, is_low, key: key.clone(), tints: [Tint { name: beside[i].clone(), colour: i } for i in 0..beside.len()] })
-    if !is_selectable(body) { r.bar() }
-    r
-}

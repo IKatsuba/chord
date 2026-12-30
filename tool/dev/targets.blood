@@ -32,6 +32,13 @@ fn targets() -> Vec<Target> {
     ]
 }
 
+/// All that is published on npm, in that order: the main package is of use only once those of the systems are there.
+fn npm_names() -> Vec<str> {
+    let out = [target.package() for target in targets()]
+    out.push(PACKAGE.clone())
+    out
+}
+
 /// As npm names the system.
 fn System.word(s: System) -> str { if s is .Darwin { "darwin" } else { "linux" } }
 

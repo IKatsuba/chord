@@ -1,0 +1,200 @@
+/// The guards of a release that goes on, on a real clone beside its origin: what is its own there, and what nobody recorded.
+namespace dev
+
+const LAST: str = "; rm -r .release/chord abandons it"
+
+/// A release of 1.3.0 whose version commit is made on `base` and pushed.
+priv fn under_way(base: str, built: str) -> State { State { version: "1.3.0", channel: .None, branch: "main", base: base.clone(), built: built.clone(), commit: .Some(VersionCommit { step: .Pushed, sum: sum_text(version_file("1.3.0")), sha: built.clone() }) } }
+
+priv fn with_step(state: State, step: Step) -> State { State { commit: .Some(VersionCommit { step, ..state.commit.clone() ?? VersionCommit { step } }), ..state.clone() } }
+
+/// Before the commit is known to be made.
+priv fn begun_at(base: str) -> State { State { commit: .Some(VersionCommit { step: .Pending, sum: sum_text(version_file("1.3.0")) }), ..under_way(base, base) } }
+
+priv fn found_or_why(work: str, state: State) -> str needs { std.sys.Process, std.sys.ProcSys } {
+    provide { Programs.Live } { provide { Inside(work) } {
+        try { match commit_found(state)? {
+            .Settled => "settled",
+            .AtBase => "at base",
+            .Made { sha } => sha.clone(),
+        } } catch { Refused { why } => why.clone() }
+    } }
+}
+
+priv fn not_its_own(base: str, head: str) -> str { "the version commit of chord 1.3.0 was left pending on $base, and HEAD $head is neither that commit nor it plus exactly the file the release recorded$LAST" }
+
+test "resume: a version commit that was begun is its own only on its base and with the recorded bytes" {
+    provide { std.sys.Host, std.sys.ProcSys } {
+        let made = std.r#test.TempDir.with_prefix("chord-resume-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let work = "$box/chord"
+        let base = cloned_in(box)?
+        let state = begun_at(base)
+        assert found_or_why(work, State { commit: .None, ..state.clone() }) == "settled" && found_or_why(work, with_step(state, .Made)) == "settled"
+        assert found_or_why(work, state) == "at base" && settled(state, .AtBase) == state
+        let sha = committed(work, VERSION_FILE, version_file("1.3.0"))?
+        assert found_or_why(work, state) == sha
+        let now = settled(state, .Made { sha: sha.clone() })
+        assert now.built == sha && now.commit is .Some(commit) && commit == VersionCommit { step: .Made, sum: sum_text(version_file("1.3.0")), sha: sha.clone() }
+        // Another commit on it, the same file with other bytes, and another file beside it.
+        let more = committed(work, "a.txt", "a")?
+        assert found_or_why(work, state) == not_its_own(base, more)
+        git(work, "reset -q --hard $base")?
+        assert found_or_why(work, state) == "at base"
+        let other = committed(work, VERSION_FILE, "${version_file("1.3.0")}\n")?
+        assert found_or_why(work, state) == not_its_own(base, other)
+        git(work, "reset -q --hard $base")?
+        std.sys.write_text("$work/b.txt", "b")?
+        let both = committed(work, VERSION_FILE, version_file("1.3.0"))?
+        assert found_or_why(work, state) == not_its_own(base, both)
+        // A merge whose tree is the very one, with another history behind it.
+        git(work, "reset -q --hard $base")?
+        git(work, "switch -q -c side")?
+        let side = committed(work, "c.txt", "c")?
+        git(work, "switch -q main")?
+        std.sys.write_text("$work/$VERSION_FILE", version_file("1.3.0"))?
+        git(work, "add -A")?
+        let merge = git(work, "commit-tree -p $base -p $side -m merge ${git(work, "write-tree")?}")?
+        git(work, "reset -q --hard $merge")?
+        assert found_or_why(work, state) == not_its_own(base, merge)
+        // One that has no commit before it.
+        git(work, "checkout -q --orphan alone")?
+        let first = committed(work, VERSION_FILE, version_file("1.3.0"))?
+        assert found_or_why(work, state) == not_its_own(base, first)
+    }
+}
+
+test "resume: what the state does not record is refused, and nothing is changed by then" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-resume-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let work = "$box/chord"
+        let base = cloned_in(box)?
+        let sha = committed(work, VERSION_FILE, version_file("1.3.0"))?
+        let state = under_way(base, sha)
+        let (all, last) = (Left { cleared: [], stages: [stage for stage in STAGES] }, Left { cleared: [], stages: [.Publish] })
+        let one_off = "main is not level with origin/main: main is $sha, origin/main is $base$LAST"
+
+        // The version commit alone may be ahead of origin, and only while it is not known to be there.
+        assert judged(box, .GoesOn { state: with_step(state, .Made), left: all.clone(), may_rebuild: false }, [])?.why == ""
+        assert judged(box, .GoesOn { state: begun_at(base), left: all.clone(), may_rebuild: false }, [])?.why == ""
+        assert judged(box, .GoesOn { state: state.clone(), left: all.clone(), may_rebuild: false }, [])?.why == one_off
+        assert judged(box, .GoesOn { state: State { commit: .None, ..state.clone() }, left: all.clone(), may_rebuild: false }, [])?.why == one_off
+        // Without publish origin is not asked.
+        let short = judged(box, .GoesOn { state: state.clone(), left: Left { cleared: [], stages: [.Install, .Notices] }, may_rebuild: false }, [])?
+        assert short.why == "" && !short.calls.any({ call => call.program == "gh" || call.args[0] == "ls-remote" })
+        git(work, "push -q origin main")?
+        let good = judged(box, .GoesOn { state: state.clone(), left: all.clone(), may_rebuild: false }, [])?
+        assert good.why == "" && !good.calls.any({ call => changes(call) })
+        assert words_of(good.calls[good.calls.len() - 1]).starts_with("npm whoami ")
+
+        // Each guard of what is outside of the clone counts here too.
+        for (start, ended, why) in [
+            ("gh auth", failing("SECRET"), "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in"),
+            ("curl", Ended { out: "404" }, "PyPI has no fast-agent-acp@0.11.2, which core/agents.blood pins: pin a version PyPI has"),
+            ("xcrun", failing("SECRET"), "`xcrun notarytool history --keychain-profile roost-notary` failed: without it nothing can be notarised"),
+            ("git --no-optional-locks status", Ended { out: "?? stray\n" }, "the tree is not clean:\n?? stray$LAST"),
+        ] {
+            let got = judged(box, .GoesOn { state: state.clone(), left: all.clone(), may_rebuild: false }, [(start.clone(), ended.clone())])?
+            assert got.why == why && !got.calls.any({ call => changes(call) })
+        }
+        // A terminal is needed while npm is still to be given something, and gh while the draft is not made.
+        let nobody = Around { is_there: false }
+        assert judged(box, .GoesOn { state: state.clone(), left: last.clone(), may_rebuild: false }, [], nobody)?.why.starts_with("npm publish asks in the terminal")
+        let sent = state.clone()
+        for name in npm_names() { sent.npm.insert(name.clone(), .Sent) }
+        assert judged(box, .GoesOn { state: sent.clone(), left: last.clone(), may_rebuild: false }, [], nobody)?.why == ""
+        assert judged(box, .GoesOn { state: State { draft: .Some(Draft { is_made: true }), ..sent.clone() }, left: last.clone(), may_rebuild: false }, [("gh", failing(""))], nobody)?.why == ""
+
+        // What a stage left is looked at, before anything outside is asked.
+        let built = state.clone()
+        let files: Map<str, str> = Map.new()
+        files.insert("build/release/gone", "0")
+        built.stages.insert("build", move files)
+        let gone = judged(box, .GoesOn { state: built, left: last.clone(), may_rebuild: false }, [])?
+        assert gone.why == "build/release/gone, which build left, is gone; run build again with --from build$LAST" && !gone.calls.any({ call => call.program != "git" })
+
+        // The tag: one that nobody recorded, one on another commit, here or on origin, and one with a message, whose commit counts.
+        let tagged = State { tag: .Some(.Made), ..state.clone() }
+        git(work, "tag v1.3.0")?
+        assert judged(box, .GoesOn { state: state.clone(), left: last.clone(), may_rebuild: false }, [])?.why == "v1.3.0 is a tag already, which this release did not make$LAST"
+        assert judged(box, .GoesOn { state: tagged.clone(), left: last.clone(), may_rebuild: false }, [])?.why == ""
+        git(work, "tag -f -a -m words v1.3.0")?
+        git(work, "push -q origin v1.3.0")?
+        assert judged(box, .GoesOn { state: tagged.clone(), left: last.clone(), may_rebuild: false }, [])?.why == ""
+        git(work, "tag -f v1.3.0 $base")?
+        let elsewhere = "v1.3.0 is on $base, not on $sha, which chord 1.3.0 is built from$LAST"
+        assert judged(box, .GoesOn { state: tagged.clone(), left: last.clone(), may_rebuild: false }, [])?.why == elsewhere
+        git(work, "push -q -f origin v1.3.0")?
+        git(work, "tag -d v1.3.0")?
+        assert judged(box, .GoesOn { state: tagged.clone(), left: last.clone(), may_rebuild: false }, [])?.why == elsewhere
+        git(work, "push -q origin :refs/tags/v1.3.0")?
+        git(work, "tag v1.3.0 HEAD^{tree}")?
+        let tree = git(work, "rev-parse HEAD^{tree}")?
+        assert judged(box, .GoesOn { state: state.clone(), left: last.clone(), may_rebuild: false }, [])?.why == "v1.3.0 is a tag already, which this release did not make$LAST"
+        assert judged(box, .GoesOn { state: tagged.clone(), left: last.clone(), may_rebuild: false }, [])?.why == "v1.3.0 is on $tree, not on $sha, which chord 1.3.0 is built from$LAST"
+        git(work, "tag -d v1.3.0")?
+
+        // HEAD went on: publishing alone goes on from what was built, a stage before it does not, unless all is built again.
+        let head = committed(work, "a.txt", "a")?
+        git(work, "push -q origin main")?
+        assert judged(box, .GoesOn { state: state.clone(), left: last.clone(), may_rebuild: false }, [])?.why == ""
+        assert judged(box, .GoesOn { state: state.clone(), left: all.clone(), may_rebuild: false }, [])?.why == "HEAD $head is not $sha, which chord 1.3.0 is built from, and a stage before publish is left: the stages build from it$LAST"
+        assert judged(box, .GoesOn { state: state.clone(), left: all.clone(), may_rebuild: true }, [])?.why == ""
+        let next = committed(work, VERSION_FILE, version_file("1.4.0"))?
+        assert judged(box, .GoesOn { state: state.clone(), left: all.clone(), may_rebuild: true }, [])?.why == "core/version.blood at HEAD $next is 1.4.0, not chord 1.3.0, so it cannot be built again from HEAD$LAST"
+
+        // Another branch, and no branch at all.
+        git(work, "reset -q --hard $head")?
+        git(work, "switch -q -c side")?
+        assert judged(box, .GoesOn { state: state.clone(), left: last.clone(), may_rebuild: false }, [])?.why == "chord 1.3.0 publishes from main; HEAD is side$LAST"
+        git(work, "switch -q --detach $sha")?
+        assert judged(box, .GoesOn { state: state.clone(), left: last.clone(), may_rebuild: false }, [])?.why == "chord 1.3.0 publishes from main; HEAD is $sha$LAST"
+        // A commit that is not behind HEAD, and one of another version.
+        git(work, "switch -q main")?
+        git(work, "reset -q --hard $base")?
+        assert judged(box, .GoesOn { state: state.clone(), left: last.clone(), may_rebuild: false }, [])?.why == "chord 1.3.0 was built from $sha, which is not in HEAD $base's history$LAST"
+        assert judged(box, .GoesOn { state: State { built: base.clone(), ..state.clone() }, left: last.clone(), may_rebuild: false }, [])?.why == "core/version.blood at $base is 1.2.0, not chord 1.3.0$LAST"
+    }
+}
+
+priv fn sum_text(text: str) -> str { sha256(std.bytes.of_str(text)) }
+
+priv fn held(state: State, cleared: Vec<Stage>) -> str needs { std.sys.Fs } {
+    try {
+        outputs_hold(state, cleared)?
+        ""
+    } catch {
+        Refused { why } => why.clone(),
+        std.sys.IoError { path, .. } => path.clone(),
+    }
+}
+
+test "resume: what a stage left has to be there as it left it, or as the last that wrote it did" {
+    provide { std.sys.Host } {
+        let made = std.r#test.TempDir.with_prefix("chord-resume-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let dir = std.sys.Fs.resolve(given)?
+        provide { std.sys.Fs = Within(dir) } {
+            let state = under_way("a", "b")
+            for (stage, file, text) in [("build", "x", "unsigned"), ("sign", "x", "signed"), ("notices", "n", "notices")] {
+                let left: Map<str, str> = Map.new()
+                left.insert(file.clone(), sum_text(text))
+                state.stages.insert(stage.clone(), move left)
+            }
+            std.sys.Fs.write("x", std.bytes.of_str("signed"))?
+            std.sys.Fs.write("n", std.bytes.of_str("notices"))?
+            assert held(state, []) == ""
+            // What is made again need not hold, but what it is made from does.
+            assert held(state, [.Sign, .Notices]) == "x is not what build left: its sha256 is ${sum_text("signed")}, the state recorded ${sum_text("unsigned")}; run build again with --from build$LAST"
+            assert held(state, [.Build, .Sign, .Notices]) == ""
+            std.sys.Fs.remove("$dir/n")?
+            assert held(state, []) == "n, which notices left, is gone; run notices again with --from notices$LAST" && held(state, [.Notices]) == ""
+        }
+    }
+}

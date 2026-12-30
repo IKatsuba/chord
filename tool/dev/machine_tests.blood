@@ -1,0 +1,139 @@
+/// The machine that the tests of a release run on: git is the real one, in a clone of the test beside a bare origin, and every other program is played.
+namespace dev
+
+/// npm and node as they lie in `made_in`'s and `Machine`'s folder.
+layer Known(node: str, npm: str): Reviewed {
+    fn node() -> str { node.clone() }
+    fn npm() -> str { npm.clone() }
+}
+
+/// A person at a terminal, or none.
+layer At(is_there: bool): std.sys.Stdio needs { std.sys.Stdio } {
+    fn is_tty(_fd: i32) -> bool { is_there }
+    ..
+}
+
+fn git_env(dir: str) -> Vec<str> { ["PATH=/usr/bin:/bin", "HOME=$dir", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=A", "GIT_AUTHOR_EMAIL=a@example.invalid", "GIT_COMMITTER_NAME=A", "GIT_COMMITTER_EMAIL=a@example.invalid"] }
+
+/// git in this folder, with nothing of the person's.
+fn git_in(dir: str, args: Vec<str>) -> Ended needs { std.sys.Process, std.sys.ProcSys } { provide { Programs.Live } { Programs.run(Call { program: "git", args: args.clone(), cwd: dir.clone(), env: .Some(git_env(dir)) }) catch { std.sys.IoError { .. } => Ended { exit: .Unknown } } } }
+
+/// The same, where it has to go well.
+fn git(dir: str, words: str) -> str needs { std.sys.Process, std.sys.ProcSys } fails { Refused } {
+    let ended = git_in(dir, words.split(" "))
+    if !ended.is_ok() { fail Refused { why: "git $words: ${ended.err}" } }
+    ended.out.trim()
+}
+
+fn committed(work: str, file: str, text: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys } fails { Refused, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(above("$work/$file"))?
+    std.sys.write_text("$work/$file", text)?
+    git(work, "add -A")?
+    git(work, "commit -q -m $file")?
+    git(work, "rev-parse HEAD")?
+}
+
+fn version_file(version: str) -> str { "/// The version.\nnamespace chord\n\npub const VERSION: str = \"$version\"\n" }
+
+/// `box`/chord, a clone at 1.2.0 on main, level with `box`/origin.git, and `box`/opt with lld, node and npm. Gives the commit.
+fn cloned_in(box: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys } fails { Refused, std.sys.IoError } {
+    let work = "$box/chord"
+    std.sys.Fs.make_dir_all(work)?
+    git(box, "init -q --bare -b main origin.git")?
+    git(work, "init -q -b main")?
+    std.sys.write_text("$work/.gitignore", "/build/\n/.release/\n")?
+    let base = committed(work, VERSION_FILE, version_file("1.2.0"))?
+    git(work, "remote add origin ../origin.git")?
+    git(work, "push -q origin main")?
+    for file in ["bin/ld64.lld", "npm/bin/node", "npm/bin/npm", "npm/bin/npm-cli.js"] {
+        std.sys.Fs.make_dir_all(above("$box/opt/$file"))?
+        std.sys.write_text("$box/opt/$file", file)?
+    }
+    base
+}
+
+/// The words of a call, the program's first.
+fn words_of(call: Call) -> str {
+    let words: Vec<str> = [call.program.clone()]
+    words.append_cloned(call.args)
+    std.text.join(words, " ")
+}
+
+fn failing(err: str) -> Ended { Ended { exit: .Code { code: 1 }, err: err.clone() } }
+
+const SIGNED: str = "Executable=x\nIdentifier=dev.katsuba.chord\nCodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+2 location=embedded\nAuthority=Developer ID Application: Somebody (YQ8ZD2KZ3T)\nTimestamp=30 Dec 2026\nTeamIdentifier=YQ8ZD2KZ3T\n"
+
+/// Everything is in order on it, but for the calls that begin as one of `changed`. `on_npm` are the versions of chord's packages that npm has.
+layer Machine(box: str, on_npm: Vec<str>, changed: Vec<(str, Ended)>): Answers needs { std.sys.Process, std.sys.ProcSys } {
+    fn to(call: Call) -> Answer {
+        let words = words_of(call)
+        for (start, ended) in changed { if words.starts_with(start) { return Answer { ended: ended.clone() } } }
+        if words.starts_with("git remote get-url") { return says("git@github.com:IKatsuba/chord.git\n") }
+        if words.starts_with("git config") { return says("true\n") }
+        let last = call.args[call.args.len() - 1].clone()
+        match call.program {
+            "git" => Answer { ended: git_in("$box/chord", call.args) },
+            "npm" => {
+                if call.args[0] != "view" { return says("somebody\n") }
+                let spec = call.args[1].clone()
+                if spec.starts_with("@chorded/chord") && !on_npm.contains(spec) { return Answer { ended: failing("npm error code E404\n") } }
+                let parts = spec.split("@")
+                says("${parts[parts.len() - 1]}\n")
+            },
+            "curl" => says("200"),
+            "docker" => says("true 0\n"),
+            "gh" => if words.starts_with("gh release view") { Answer { ended: failing("release not found\n") } } else { says("") },
+            "brew" => says("$box/opt\n"),
+            "/usr/bin/which" => says("$box/opt/npm/bin/$last\n"),
+            "tar" => says("bsdtar 3.5.3\n"),
+            "codesign" => if call.args[0] == "-dvv" { Answer { ended: Ended { err: SIGNED } } } else { says("") },
+            _ => says(""),
+        }
+    }
+}
+
+/// The sums that `cloned_in`'s npm has.
+fn npm_sum() -> str { sha256(std.bytes.of_str(std.text.join([each.clone() for each in sorted_sums()], ""))) }
+
+priv fn sorted_sums() -> Vec<str> {
+    let sums = ["${sha256(std.bytes.of_str("npm/$file"))}  /$file\n" for file in ["bin/node", "bin/npm", "bin/npm-cli.js"]]
+    sums.sort()
+    sums
+}
+fn node_sum() -> str { sha256(std.bytes.of_str("npm/bin/node")) }
+
+/// Whether a call can change more than what is under build/.
+fn changes(call: Call) -> bool {
+    let words = words_of(call)
+    let is_reading = ["git --no-optional-locks status", "git remote get-url", "git symbolic-ref --short", "git rev-parse", "git rev-list", "git ls-remote", "git show", "git diff", "git merge-base", "npm view", "npm whoami", "curl -q", "gh auth status", "gh release view", "git config --type=bool --get", "docker container inspect", "docker image inspect", "brew --prefix", "/usr/bin/which", "tar --version", "arch -x86_64 /usr/bin/true", "xcrun notarytool history", "codesign --verify", "codesign -d"].any({ start => words.starts_with(start) })
+    let is_trial = call.program == "codesign" && call.args[call.args.len() - 1] == "build/trial/true"
+    !is_reading && !is_trial
+}
+
+/// What is else about a run: the versions that npm has, a person at the terminal, another node's sum, and variables.
+struct Around { on_npm: Vec<str> = [], is_there: bool = true, node: str = "", env: Vec<(str, str)> = [] }
+
+struct Guarded { why: str, calls: Vec<Call>, out: str }
+
+
+/// The guards that are asked: of a release that begins, or of one that goes on.
+enum Guards { Begins { plan: Plan }, GoesOn { state: State, left: Left, may_rebuild: bool } }
+
+/// What these guards say in the clone of `box`, with these answers changed.
+fn judged(box: str, asked: Guards, changed: Vec<(str, Ended)>, at: Around = Around {}) -> Guarded needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys, std.os.Libc } fails { std.Malformed } {
+    let patch = std.sys.EnvPatch.new().set("GH_REPO", "")?.set("GH_HOST", "")?.set("TMPDIR", box)?
+    for (name, value) in at.env { patch = (move patch).set(name, value)? }
+    provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, At(at.is_there), Machine(box, at.on_npm.clone(), changed.clone()), Recorder, Known(if at.node.is_empty() { node_sum() } else { at.node.clone() }, npm_sum()) } {
+        let why = try {
+            match asked {
+                .Begins { plan } => preflight(plan)?,
+                .GoesOn { state, left, may_rebuild } => guard_resumed(settled(state, commit_found(state)?), left, may_rebuild)?,
+            }
+            ""
+        } catch {
+            Refused { why } => why.clone(),
+            std.sys.IoError { kind, path } => "${told_path(path)}: ${kind.message()}",
+        }
+        Guarded { why, calls: Calls.all(), out: std.sys.Stdio.Capture.stdout_text()? }
+    }
+}

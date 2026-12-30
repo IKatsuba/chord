@@ -1,0 +1,57 @@
+$ release chord --dry-run
+--- stderr
+release: --dry-run is refused while chord 1.3.0 is in progress (done install, quality; npm 0 of 5): `blood run dev.main -- release chord` continues it; rm -r .release/chord abandons it
+
+$ release chord --bump minor
+--- stderr
+release: --bump minor is refused while chord 1.3.0 is in progress (done install, quality; npm 0 of 5): `blood run dev.main -- release chord` continues it; rm -r .release/chord abandons it
+
+$ release chord --only notices,pack --without-npm
+--- stderr
+release: --without-npm is refused while chord 1.3.0 is in progress (done install, quality; npm 0 of 5): `blood run dev.main -- release chord` continues it; rm -r .release/chord abandons it
+
+$ release chord --only pack
+--- stderr
+release: pack needs notarise's output; notarise is not done in chord 1.3.0
+release: `blood run dev.main -- release chord` goes on; rm -r .release/chord abandons it
+
+$ release chord 
+going on with chord 1.2.0: done install, quality, build, sign; npm 0 of 5
+--- stderr
+release: HEAD 3c08ac6c77e9958a5fed196c66f09189c2da3e02 is not 253dd55acbec9c48ee2ed87e6a1ffe21374df0ca, which chord 1.2.0 is built from, and a stage before publish is left: the stages build from it; rm -r .release/chord abandons it
+
+$ release chord --dry-run
+--- stderr
+release: another release runs in this checkout (pid 1); if it was killed, remove chord-release.lock in the folder that `git rev-parse --git-common-dir` names
+
+$ release chord --only notices,formula
+--- stderr
+release: .release/chord/state.json is not JSON; rm -r .release/chord abandons it
+
+$ release chord --skip sign
+--- stderr
+release: notarise needs sign's output; sign is not done in chord 1.2.0
+
+$ release chord --skip notarise
+--- stderr
+release: pack needs notarise's output; notarise is not done in chord 1.2.0
+
+$ release chord --skip pack
+--- stderr
+release: publish needs pack's output; pack is not done in chord 1.2.0
+
+$ release chord --bump minor --skip build
+--- stderr
+release: a new version needs the build stage: 1.3.0 is not core/version.blood's 1.2.0
+
+$ release chord --bump minor
+chord 1.3.0: checking before anything begins
+--- stderr
+release: `gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in
+
+$ release chord 
+chord 1.3.0 is released
+chord 1.3.0: checking before anything begins
+--- stderr
+release: @chorded/chord@1.3.0 is on npm already
+

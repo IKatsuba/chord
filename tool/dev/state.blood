@@ -1,0 +1,148 @@
+/// What the release under way has done, written as it does it, so that one that was stopped goes on from what it recorded and not from what npm and git let
+/// it guess. It is kept outside of build/, which may be wiped while npm has a part of the release already. Here it is read, written and judged; no program
+/// is started.
+namespace dev
+
+/// The Dart release wrote 1.
+const STATE_FORMAT: u64 = 2
+const STATE_DIR: str = ".release/chord"
+const STATE_FILE: str = ".release/chord/state.json"
+/// What a person runs to go on.
+const GO_ON: str = "`blood run dev.main -- release chord`"
+/// What every refusal that is due to a state says last.
+const ABANDON: str = "rm -r $STATE_DIR abandons it"
+
+/// How far an act is that git or GitHub cannot take back: begun, done here, and known to origin.
+@derive(Copy, Eq, Show, std.Json)
+enum Step { Pending, Made, Pushed }
+
+/// How far a package is: handed to npm or about to be, taken by npm, and answered for to everybody.
+@derive(Copy, Eq, Show, std.Json)
+enum Npm { Pending, Sent, Answered }
+
+/// The commit of the version; `sum` is of core/version.blood as it is to be in it, known before it is made.
+@derive(Eq, Show, std.Json)
+struct VersionCommit { step: Step, sum: str = "", sha: str = "" }
+
+@derive(Eq, Show, std.Json)
+struct Draft { is_made: bool, url: str = "" }
+
+/// `base` is the commit that the release began on, `built` the one that its stages build from and that is tagged. Of a stage that is done there are the
+/// files it left, with their sums; of a package that npm was never given there is nothing.
+@derive(Eq, Show, std.Json)
+struct State {
+    format: u64 = STATE_FORMAT
+    version: str
+    channel: Option<str>
+    branch: str
+    base: str
+    built: str
+    commit: Option<VersionCommit> = .None
+    stages: Map<str, Map<str, str>> = Map.new()
+    npm: Map<str, Npm> = Map.new()
+    tag: Option<Step> = .None
+    draft: Option<Draft> = .None
+}
+
+/// The state that a run left, if there is one. One that cannot be read is refused and stays as it is.
+fn read_state() -> Option<State> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    if !std.sys.Fs.exists(STATE_FILE)? { return .None }
+    let bytes = std.sys.Fs.read(STATE_FILE)?
+    let format = try { format_in(bytes)? } catch { std.json.Bad { .. } => fail Refused { why: "$STATE_FILE is not JSON; $ABANDON" } }
+    if format != "$STATE_FORMAT" { fail Refused { why: "$STATE_FILE has format $format; this release reads format $STATE_FORMAT; $ABANDON" } }
+    let state = try { std.json.decode_bytes<State>(bytes)? } catch { bad => fail Refused { why: "$STATE_FILE is not a release's state: ${bad.format()}; $ABANDON" } }
+    for name in state.stages.keys_view() { if !STAGES.any({ stage => stage.word() == name }) { fail Refused { why: "$STATE_FILE is not a release's state: there is no stage ${chord.json.encoded(name)}; $ABANDON" } } }
+    .Some(move state)
+}
+
+/// The format as it is written there, or `null`.
+priv fn format_in(bytes: [u8]) -> str fails { std.json.Bad } {
+    // All of it is looked at first: half a file is no JSON, whatever it begins with.
+    std.json.format_pretty(std.text.from_utf8_lossy(bytes))?
+    let whole = std.json.Cursor.new(bytes)
+    if !(whole.kind()? is .Object) { return "null" }
+    if whole.get_field("format")? is .Some(format) { std.text.from_utf8_lossy(format.raw()?) } else { "null" }
+}
+
+/// Puts it in the place of the old one at once and whole: a kill, or the power going, leaves one of the two.
+fn write_state(state: State) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(STATE_DIR)?
+    std.sys.Fs.write_durable(STATE_FILE, std.bytes.of_str("${std.json.encode_pretty(state)}\n"), .Stable)?
+}
+
+/// Once its release is done.
+fn clear_state() needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.remove_tree(STATE_DIR)? }
+
+fn State.is_done(s: State, stage: Stage) -> bool { s.stages.contains(stage.word()) }
+
+/// Whether npm answers for every package, the tag is on origin and the draft made.
+fn State.is_finished(s: State) -> bool { s.answered() == npm_names().len() && s.tag == .Some(Step.Pushed) && s.is_drafted() }
+
+fn State.is_drafted(s: State) -> bool { if s.draft is .Some(draft) { draft.is_made } else { false } }
+
+priv fn State.answered(s: State) -> u64 { npm_names().count({ name => s.npm.get_cloned(name) == .Some(Npm.Answered) }) }
+
+/// How far it is, as a person is told.
+fn State.progress(s: State) -> str {
+    let done = [stage.word() for stage in STAGES if s.is_done(stage)]
+    "done ${if done.is_empty() { "nothing" } else { std.text.join(done, ", ") }}; npm ${s.answered()} of ${npm_names().len()}"
+}
+
+fn State.described(s: State) -> str { "chord ${s.version} is in progress (${s.progress()})" }
+
+/// What the options of a run ask for. `is_named` is that they name where it starts, so that a stage that is done runs again.
+@derive(Eq, Show)
+struct Selection { stages: Vec<Stage>, is_named: bool = false, is_dry: bool = false, has_npm: bool = true, bump: Option<str> = .None, channel: Option<str> = .None }
+
+/// What a run that goes on does: the stages that are no longer done, and those that it runs, in order, publish among them.
+@derive(Eq, Show)
+struct Left { cleared: Vec<Stage>, stages: Vec<Stage> }
+
+/// What each works on is what the other made.
+const NEEDS: [(Stage, Stage); 6] = [(.Sign, .Build), (.Selftest, .Build), (.Notarise, .Sign), (.Pack, .Notarise), (.Formula, .Pack), (.Publish, .Pack)]
+
+/// In a release that is made by the release itself, in this run or before: found out here, and not once all is built and the version pushed.
+fn needs_met(version: str, stages: [Stage], is_done: Stage -> bool) fails { Refused } {
+    for (stage, from) in NEEDS { if has_stage(stages, stage) && !has_stage(stages, from) && !is_done(from) { fail Refused { why: "${stage.word()} needs ${from.word()}'s output; ${from.word()} is not done in chord $version" } } }
+}
+
+/// The stages that are done and work on what these make anew, or on what such a one made. In their order, as each stands behind what it needs.
+priv fn outdated(state: State, stages: [Stage]) -> Vec<Stage> {
+    let anew: Vec<Stage> = [stage for stage in stages]
+    let out: Vec<Stage> = []
+    for stage in STAGES { if NEEDS.any({ need => need.0 == stage && anew.contains(need.1) }) {
+        if !anew.contains(stage) { anew.push(stage) }
+        if state.is_done(stage) { out.push(stage) }
+    } }
+    out
+}
+
+/// What is left of the state's release under these options.
+fn left_of(state: State, chosen: Selection) -> Left fails { Refused } {
+    let now = state.described()
+    if chosen.is_dry { fail Refused { why: "--dry-run is refused while $now: $GO_ON continues it; $ABANDON" } }
+    if chosen.bump is .Some(bump) { if bump != state.version { fail Refused { why: "--bump $bump is refused while $now: $GO_ON continues it; $ABANDON" } } }
+    if chosen.channel is .Some(channel) { if chosen.channel != state.channel { fail Refused { why: "--channel $channel is not $now's channel, ${state.channel ?? "none"}; $ABANDON" } } }
+    if !chosen.has_npm { fail Refused { why: "--without-npm is refused while $now: $GO_ON continues it; $ABANDON" } }
+    let first: Option<u64> = if chosen.is_named { chosen.stages.find_index({ stage => state.is_done(stage) }) } else { .None }
+    let cleared: Vec<Stage> = []
+    if first is .Some(at) {
+        let from = STAGES.find_index({ stage => stage == chosen.stages[at] }) ?? 0
+        for i in from..STAGES.len() { if state.is_done(STAGES[i]) { cleared.push(STAGES[i]) } }
+    }
+    // One that runs for the first time makes what stands on it old as well.
+    let old = outdated(state, [stage for stage in chosen.stages if cleared.contains(stage) || !state.is_done(stage)])
+    cleared = [stage for stage in STAGES if cleared.contains(stage) || old.contains(stage)]
+    // One that npm was given and has not answered for may be there all the same.
+    if !cleared.is_empty() && !state.npm.is_empty() { fail Refused { why: "${listed_words(cleared)} cannot run again: npm has chord ${state.version}'s bytes, or may have them, and $now; $ABANDON" } }
+    let stages = [stage for stage in chosen.stages if cleared.contains(stage) || !state.is_done(stage)]
+    needs_met(state.version, stages) { stage => state.is_done(stage) && !cleared.contains(stage) }?
+    Left { cleared: move cleared, stages: move stages }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+priv fn listed_words(stages: [Stage]) -> str {
+    let words = [stage.word() for stage in stages]
+    if words.len() < 2 { return std.text.join(words, "") }
+    "${std.text.join(words.slice(0, words.len() - 1), ", ")} and ${words[words.len() - 1]}"
+}

@@ -1,0 +1,18 @@
+$ release chord --only quality
+==> quality (1 of 1)
+gh does not say whether CI passed 26f7f2573: blood check and the suite run here
+==> quality done
+--- stderr
+
+$ release chord --only quality
+==> quality (1 of 1)
+the tree is not clean: blood check and the suite run here
+==> quality done
+--- stderr
+
+$ release chord --only notices
+==> notices (1 of 1)
+build/release/NOTICES
+==> notices done
+--- stderr
+

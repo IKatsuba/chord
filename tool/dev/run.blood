@@ -1,0 +1,206 @@
+/// A release as a whole: what its options ask for, begun, gone on with, rehearsed or only built, in the words of docs/design/CHD-862.md.
+namespace dev
+
+/// Whether it only builds, for this machine: it is signed in to nothing, and needs no guard, lock or state.
+fn Selection.is_local(s: Selection) -> bool { !s.is_dry && s.bump.is_none() && s.channel.is_none() && !s.stages.any({ stage => stage == Stage.Sign || stage == Stage.Notarise || stage == Stage.Publish }) }
+
+/// What the stages are run for. `version` is what is built and packed, `released` what a release will be: another in a dry run with a bump. `ci` is the commit
+/// that CI is asked about, or none where the tree is not that of a commit.
+priv struct Work { version: str, released: str, ci: Option<str>, has_npm: bool = true, is_dry: bool = false }
+
+/// Does what the options ask for, in the tree it is run in. The first refusal ends it.
+fn release(chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    if chosen.is_local() {
+        // NOTICES are made anywhere, CI among it, whatever is under way.
+        let is_notices = chosen.stages == [Stage.Notices]
+        let is_alone = is_notices || (if read_state()? is .Some(state) { state.is_finished() } else { true })
+        if is_alone { return build_only(chosen)? }
+    }
+    let lock = take_lock()?
+    defer { std.sys.Fs.remove(lock) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("release: $LOCK stays: ${kind.message()}") } }
+    guarded_release(chosen) catch {
+        Refused { why } => fail Refused { why: with_way_on(why) },
+        std.sys.IoError { kind, path } => fail Refused { why: with_way_on("${told_path(path)}: ${kind.message()}") },
+    }
+}
+
+/// Once there is a state a refusal says what can be done, unless it does already.
+priv fn with_way_on(why: str) -> str needs { std.sys.Fs } {
+    let is_there = (try std.sys.Fs.exists(STATE_FILE)).ok() ?? false
+    if !is_there || why.contains(GO_ON) || why.contains(ABANDON) { why.clone() } else { "$why\nrelease: $GO_ON goes on; $ABANDON" }
+}
+
+priv fn version_here() -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } { version_of(text_of(VERSION_FILE)?)? }
+
+priv fn build_only(chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let version = version_here()?
+    let ci: Option<str> = .None
+    if chosen.stages.contains(Stage.Quality) { if dirt()?.is_empty() { ci = .Some(commit_at("HEAD")?) } }
+    let _ = staged(chosen.stages, Work { version: version.clone(), released: version.clone(), ci, has_npm: chosen.has_npm }, .None)?
+}
+
+priv fn guarded_release(chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    if read_state()? is .Some(state) {
+        if !state.is_finished() { return go_on(state, chosen)? }
+        say("chord ${state.version} is released")?
+        // A rehearsal leaves even that as it is.
+        if !chosen.is_dry { clear_state()? }
+    }
+    begin(chosen)?
+}
+
+/// A new release, or the rehearsal of one.
+priv fn begin(chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let current = version_here()?
+    let version = next_version(current, chosen.bump, chosen.channel)?
+    let name = "chord $version${if chosen.is_dry { ", dry run" } else { "" }}"
+    if version != current && !chosen.stages.contains(Stage.Build) { fail Refused { why: "a new version needs the build stage: $version is not $VERSION_FILE's $current" } }
+    needs_met(version, chosen.stages) { _ => false }?
+    say("$name: checking before anything begins")?
+    preflight(Plan { version: version.clone(), current: current.clone(), stages: chosen.stages.clone(), is_dry: chosen.is_dry })?
+    say("$name: every check passed")?
+    let head = commit_at("HEAD")?
+    let channel = channel_in(version)?
+    let branch = channel.clone() ?? "main"
+    if chosen.is_dry {
+        if version != current {
+            would("commit ${version_words(version)} and push it to origin $branch")?
+            say("dry run: the tree stays at $current, so what is built here says $current")?
+        }
+        let _ = staged(chosen.stages, Work { version: current, released: version.clone(), ci: .Some(head), is_dry: true }, .None)?
+        return say("dry run: chord $version is not published; only build/ has changed")?
+    }
+    let commit: Option<VersionCommit> = if version == current { .None } else { .Some(VersionCommit { step: .Pending }) }
+    let state = State { version: version.clone(), channel, branch, base: head.clone(), built: head, commit }
+    write_state(state)?
+    version_out(mut state, true)?
+    go_through(state, chosen.stages)?
+}
+
+/// Does what is left of the state's release.
+priv fn go_on(state: State, chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let left = left_of(state, chosen)?
+    say("going on with chord ${state.version}: ${state.progress()}")?
+    let known = settled(state, commit_found(state)?)
+    // Its branch and origin are looked at only where a run publishes.
+    let is_to_make = if known.commit is .Some(commit) { commit.step == Step.Pending } else { false }
+    if is_to_make && !has_stage(left.stages, .Publish) { fail Refused { why: "the version commit of chord ${state.version} is still to be made, and only a run that publishes makes it" } }
+    let is_pushed = if known.commit is .Some(commit) { commit.step == Step.Pushed } else { false }
+    // Nothing of it is out and nothing of it stays: all of it may be built from another commit, after a merge, say.
+    let may_rebuild = chosen.is_named && chosen.stages[0] == Stage.Install && !STAGES.any({ stage => state.is_done(stage) && !has_stage(left.cleared, stage) }) && !is_pushed && state.npm.is_empty() && state.tag.is_none()
+    guard_resumed(known, left, may_rebuild)?
+    say("chord ${state.version}: every check passed")?
+    let now = state.clone()
+    version_out(mut now, has_stage(left.stages, .Publish))?
+    if may_rebuild { now.built = commit_at("HEAD")? }
+    for stage in left.cleared { let _ = now.stages.shift_remove(stage.word()) }
+    write_state(now)?
+    go_through(now, left.stages)?
+}
+
+/// Runs these stages of the state's release, and says at the end what is left for the person.
+priv fn go_through(state: State, stages: [Stage]) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let version = state.version.clone()
+    // The version commit has only the version in it, and CI saw the one before.
+    let ci = if state.commit is .Some(commit) { if commit.sha == state.built { state.base.clone() } else { state.built.clone() } } else { state.built.clone() }
+    let kept = staged(stages, Work { version: version.clone(), released: version.clone(), ci: .Some(ci) }, .Some(state.clone()))?
+    if !has_stage(stages, .Publish) { return say("chord $version is not published: $GO_ON goes on")? }
+    let has_formula = if kept is .Some(its) { its.is_done(.Formula) } else { false }
+    let url = if kept is .Some(its) { if its.draft is .Some(draft) { draft.url.clone() } else { "" } } else { "" }
+    clear_state()?
+    say("\nchord $version is on npm. Its GitHub release is still a DRAFT.\nLeft for you:")?
+    if state.channel.is_some() { say("  Write the notes and publish the draft; until then nobody can download\n  the archives: $url")? } else {
+        say("  1. Write the notes and publish the draft; until then nobody can download\n     the archives: $url\n  2. After that, ${if has_formula { "" } else { "make Homebrew's formula with\n       blood run dev.main -- release chord --only formula\n     and " }}put $FORMULA in the tap (CHD-852).\n  3. Make the website's recordings again: AGENTS.md, Website.")?
+    }
+    say(version)?
+}
+
+/// Runs the stages in their order, each recorded once it is done where there is a state, and gives that as it is then.
+priv fn staged(stages: [Stage], work: Work, state: Option<State>) -> Option<State> needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let kept = state.clone()
+    for i in 0..stages.len() {
+        let stage = stages[i]
+        say("==> ${stage.word()} (${i + 1} of ${stages.len()})")?
+        if stage == Stage.Publish {
+            if kept is .Some(its) {
+                let now = its.clone()
+                publish(mut now)?
+                kept = .Some(move now)
+            } else { would_publish(work.released)? }
+        } else {
+            // What the release made before is as that left it, up to the stage that works on it.
+            if kept is .Some(its) { outputs_hold(its, [])? }
+            let sums = sums_of_stage(stage, work, kept)?
+            if stage == Stage.Pack && kept.is_none() && !has_stage(stages, .Formula) { say("run formula next: an earlier one is of other archives and is gone")? }
+            if kept is .Some(its) {
+                let now = its.clone()
+                now.stages.insert(stage.word(), move sums)
+                write_state(now)?
+                kept = .Some(move now)
+            }
+        }
+        say("==> ${stage.word()} done")?
+    }
+    kept
+}
+
+/// The binaries as they go out: Linux's as built, and the Mac's as notarised.
+priv fn binaries_of(state: State) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for target in targets() {
+        let from = if target.os is .Darwin { Stage.Notarise } else { Stage.Build }
+        if state.stages.get_view(from.word()) is .Some(files) { if files.get_cloned(target.binary()) is .Some(sum) { out.insert(target.binary(), sum) } }
+    }
+    out
+}
+
+/// Runs one, and gives the files that it left, with their sums.
+priv fn sums_of_stage(stage: Stage, work: Work, state: Option<State>) -> Map<str, str> needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let files: Vec<str> = []
+    match stage {
+        .Install => { let _ = ran(Call { program: "blood", args: ["pkg", "fetch"], way: .Shown })? },
+        .Quality => quality(work.ci)?,
+        .Build => {
+            build()?
+            files = [target.binary() for target in targets()]
+        },
+        .Sign => {
+            sign()?
+            files = mac_binaries()
+        },
+        .Selftest => selftest(work.version)?,
+        .Notarise => {
+            if !work.is_dry { return notarise()? }
+            would("send both Mac binaries to Apple and wait for its answer")?
+        },
+        .Notices => {
+            write_notices()?
+            files.push(NOTICES.clone())
+        },
+        .Pack => {
+            pack(work.version, work.has_npm, if state is .Some(its) { .Some(binaries_of(its)) } else { .None })?
+            files = draft_files()
+            files.push(NOTICES.clone())
+            if work.has_npm { for name in npm_names() { files.push(tarball_at(name, work.version)) } }
+        },
+        .Formula => if channel_in(work.released)?.is_some() { say("a pre-release has no formula")? } else {
+            // In a rehearsal too it is the formula of the release.
+            write_formula(work.released)?
+            files.push(FORMULA.clone())
+        },
+        .Publish => {},
+    }
+    let sums: Map<str, str> = Map.new()
+    for file in files { sums.insert(file.clone(), sum_of(file)?) }
+    sums
+}
+
+/// Told in place of an act that a dry run leaves out.
+priv fn would(what: str) needs { std.sys.Stdio } fails { std.sys.IoError } { say("dry run: would $what")? }
+
+priv fn would_publish(version: str) needs { std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let tag = tag_of(version)
+    for name in npm_names() { would("run npm ${std.text.join(publish_args(version, tarball_at(name, version))?, " ")}")? }
+    would("tag $tag and push the tag")?
+    would("draft the GitHub release $tag with ${draft_files().len()} files")?
+}

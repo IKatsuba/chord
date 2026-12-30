@@ -3,6 +3,11 @@
 // guard_monitor.ts, guard_write.ts) run on it first only if the way agents are started or the wall itself has changed since the last build that held them.
 // All lists below are BUILDS; one that a build lacks something for gets a list of its own, without it.
 const BUILDS = [
+  // CHD-862: the same x86_64 fake.main signed ad hoc without runtime for the ACP comparison.
+  "847abb1d1dd32983b52e3385306c1ceafa927c5c4a65f54d199cff1846a3ea7a",
+  // CHD-862: fake.main from 8d9395c5, ad hoc hardened runtime without entitlements, arm64 then x86_64.
+  "00ca4db7810bdfea3eba34609df0afe881413bc4cb308716db2bf65ff463a029",
+  "93f15263e2d80bdc037a0b71a5de9c24461b9df336e5802470058636d1c52f7c",
   // Built from 4bf31729 (CHD-699). All five guards have held on it.
   "ab95850ad750c7d3aa1bbc5a35bb18b30481b65404886bc3ae45663c045460da",
   // Built from a91b480a (CHD-853) as build/chord-fake: its signature has the name of the file, so another name is another sum.

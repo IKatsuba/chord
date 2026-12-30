@@ -1,0 +1,27 @@
+/// One release at a time in all the worktrees of a clone: two would move each other's version commits, and neither the tree nor the branch shows it.
+namespace dev
+
+/// The Dart release locks this one too.
+const LOCK: str = "chord-release.lock"
+
+/// Takes the lock, or refuses and names the process that has it. It never goes stale: what a killed run left is for the person to remove, however old, as
+/// one that waits for a browser looks no other. Gives its path, for `std.sys.Fs.remove` at the end.
+fn take_lock() -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let named = git_said(["rev-parse", "--git-common-dir"])?
+    if !named.ends_with("\n") || named.len() == 1 { fail Refused { why: "git rev-parse --git-common-dir names no folder" } }
+    // Relative in the main checkout, whole in a worktree. Its own last byte may be a space, so git's newline alone is taken off.
+    let file = "${std.sys.Fs.resolve(named[..named.len() - 1].clone())?}/$LOCK"
+    // The person is told how to find the folder and not where it is, as that may name them.
+    let fd = std.sys.Fs.open(file, .ReadWriteCreateNew) catch { why => if why.kind is .Exists { fail Refused { why: "another release runs in this checkout (pid ${holder_in(file)}); if it was killed, remove $LOCK in the folder that `git rev-parse --git-common-dir` names" } } else { fail why } }
+    // Nobody else's from here on, so it goes where it cannot be written.
+    errdefer { let _ = try std.sys.Fs.remove(file) }
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, std.bytes.of_str("${std.os.current_pid()}\n"))?
+    file.clone()
+}
+
+/// The process that wrote its number there, if it has yet. Its line has to be whole: a part of a number is another process.
+priv fn holder_in(file: str) -> str needs { std.sys.Fs } {
+    let text = (try text_of(file)).ok() ?? ""
+    if text.ends_with("\n") && is_digits(text[..text.len() - 1]) { text.trim() } else { "unknown" }
+}

@@ -12,6 +12,11 @@ layer Within(root: str): std.sys.Fs needs { std.sys.Fs } {
     fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { std.sys.Fs.open(whole(root, path), how)? }
     fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(whole(root, path), bytes)? }
     fn make_dir_all(path: str) fails { std.sys.IoError } { std.sys.Fs.make_dir_all(whole(root, path))? }
+    fn copy_file_with(from: str, to: str, opts: std.sys.CopyOptions) -> u64 fails { std.sys.IoError } { std.sys.Fs.copy_file_with(whole(root, from), whole(root, to), opts)? }
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } { std.sys.Fs.open_mode_os(whole_os(root, path), how, mode)? }
+    fn rename_os(r#from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { std.sys.Fs.rename_os(whole_os(root, r#from), whole_os(root, to))? }
+    fn remove_os(path: std.path.OsPath) fails { std.sys.IoError } { std.sys.Fs.remove_os(whole_os(root, path))? }
+    fn sync_dir_os(dir: std.path.OsPath) fails { std.sys.IoError } { std.sys.Fs.sync_dir_os(whole_os(root, dir))? }
     /// While there is a file `stuck` no temporary folder of a build goes away.
     fn remove_tree(path: str) fails { std.sys.IoError } {
         if path.contains("chord-store-") && std.sys.Fs.exists("$root/stuck")? { fail std.sys.io(.Denied, path) }
@@ -21,6 +26,8 @@ layer Within(root: str): std.sys.Fs needs { std.sys.Fs } {
 }
 
 priv fn whole(root: str, path: str) -> str { if path.starts_with("/") { path.clone() } else if path == "." { root.clone() } else { "$root/$path" } }
+
+priv fn whole_os(root: str, path: std.path.OsPath) -> std.path.OsPath { std.path.OsPath.from_str(whole(root, path.to_str_lossy())) }
 
 /// A Mac where each program does what it should, but that `broken`, by the first words of its call, ends with 1. `opt` is where lld and npm are.
 layer Mac(opt: str, broken: str): Answers {
@@ -35,13 +42,18 @@ layer Mac(opt: str, broken: str): Answers {
             "codesign" => Answer { ended: Ended { err: "Executable=$last\nIdentifier=dev.katsuba.chord\n" } },
             "otool" => says("$last:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n"),
             "vtool" => says("$last:\n      cmd LC_BUILD_VERSION\n    minos 15.0\n      sdk 26.0\n"),
-            "tar" => if last == "--version" { says("bsdtar 3.5.3\n") } else { Answer { makes: [(call.args[11].clone(), "archive of ${call.args[13]}")] } },
+            "tar" => if last == "--version" { says("bsdtar 3.5.3\n") } else if call.args[0] == "-xzf" { Answer { makes: [("${call.args[3]}/$last", bytes_in(call.args[1]))] } } else { Answer { makes: [(call.args[11].clone(), "archive of ${call.args[13]}")] } },
             _ => {
                 for t in targets() { if last == t.binary() { return if call.program == "file" { says("$last: ${t.kind}, interpreter ${t.loader}, stripped\n") } else { says("${std.text.join(t.libraries.map({ each => "  NEEDED  $each\n" }), "")}    0x069691b4 0x00 02 GLIBC_2.17\n") } } }
                 says("")
             },
         }
     }
+}
+
+/// What Mac's compilers wrote, for the archive of this name.
+priv fn bytes_in(archive: str) -> str { for (name, by) in [("darwin-arm64", "aarch64-apple-darwin"), ("darwin-x64", "x86_64-apple-darwin"), ("linux-x64", "cross")] { if archive.contains(name) { return "binary of $by" } }
+    "binary of build"
 }
 
 priv fn line_of(call: Call) -> str {
@@ -67,9 +79,9 @@ fn Run.lines(r: Run) -> Vec<str> { r.calls.map({ call => line_of(call) }) }
 /// Runs these stages in the tree at `box`/chord, where BLOOD_CPU is set.
 priv fn run_in(box: str, stages: [Stage], has_npm: bool, broken: str) -> Run needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed } {
     let patch = std.sys.EnvPatch.new().set("BLOOD_CPU", "native")?.set("DENO_NO_UPDATE_CHECK", "0")?.set("TMPDIR", "$box/tmp")?
-    provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Mac("$box/opt", broken), Recorder } {
+    provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Mac("$box/opt", broken), Recorder, Reviewed.Live } {
         let why = try {
-            release(stages, has_npm)?
+            release(Selection { stages: [stage for stage in stages], is_named: true, has_npm })?
             ""
         } catch {
             Refused { why } => why.clone(),
@@ -91,6 +103,7 @@ priv fn made_in(box: str) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoEr
     }
 }
 
+const LOCAL: str = "these Mac binaries are not notarised: for this machine, not for a release\n"
 const ALL: [Stage; 4] = [.Build, .Notices, .Pack, .Formula]
 const NAMES: [str; 4] = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"]
 
@@ -118,9 +131,10 @@ test "release: every stage starts its programs in order, and leaves the archives
         for name in NAMES { want.append_move(checks_of(name)) }
         want.append_move(["blood --version", "tar --version"])
         for name in NAMES { want.push("tar --uid 0 --gid 0 --uname root --gname root --no-mac-metadata --no-xattrs -czf build/release/archives/chord-$name.tar.gz -C build/release/staging/$name chord LICENSE NOTICES") }
+        for name in ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"] { want.push("tar -xzf build/release/archives/chord-$name.tar.gz -C build/release/unpacked chord") }
         assert got.lines() == want
         let version = version_of(text_of("core/version.blood")?)?
-        assert got.out == "build/release/darwin-arm64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 30 bytes\nbuild/release/darwin-x64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 29 bytes\nbuild/release/linux-x64/chord: for glibc 2.17 and later, 15 bytes\nbuild/release/linux-arm64/chord: for glibc 2.17 and later, 15 bytes\nbuild/release/NOTICES\npacked build/release/archives and build/release/npm\nbuild/release/chord.rb\n"
+        assert got.out == "==> build (1 of 4)\nbuild/release/darwin-arm64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 30 bytes\nbuild/release/darwin-x64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 29 bytes\nbuild/release/linux-x64/chord: for glibc 2.17 and later, 15 bytes\nbuild/release/linux-arm64/chord: for glibc 2.17 and later, 15 bytes\n==> build done\n==> notices (2 of 4)\nbuild/release/NOTICES\n==> notices done\n==> pack (3 of 4)\npacked build/release/archives and build/release/npm\n${LOCAL}==> pack done\n==> formula (4 of 4)\nbuild/release/chord.rb\n==> formula done\n"
 
         // Blood's defaults, with the linker in reach for an Intel Mac alone; each build has a store of its own, gone by now.
         let builds = got.calls.filter({ call => call.program == "blood" && call.args[0] == "build" })
@@ -160,12 +174,12 @@ test "release: every stage starts its programs in order, and leaves the archives
 
         // To pack alone says what comes next, and drops what is of other archives.
         std.sys.Fs.make_dir_all("$out/tgz")?
-        assert run_in(box, [.Pack], false, "")?.out == "packed build/release/archives and build/release/npm\nrun formula next: an earlier one is of other archives and is gone\n"
+        assert run_in(box, [.Pack], false, "")?.out == "==> pack (1 of 1)\npacked build/release/archives and build/release/npm\n${LOCAL}run formula next: an earlier one is of other archives and is gone\n==> pack done\n"
         assert !std.sys.Fs.exists("$out/tgz")? && !std.sys.Fs.exists("$out/chord.rb")?
 
         // No node is started but the reviewed one.
         let npm = run_in(box, [.Pack], true, "")?
-        assert npm.why == "$box/opt/npm/bin/node is not the node that was reviewed: ${sha256(std.bytes.of_str("npm/bin/node"))}"
+        assert npm.why == "the node on PATH is not the one that was reviewed: ${sha256(std.bytes.of_str("npm/bin/node"))}"
         let lines = npm.lines()
         assert lines.slice(lines.len() - 2, lines.len()) == ["/usr/bin/which npm", "/usr/bin/which node"] && !std.sys.Fs.exists("$out/tgz")?
     }
@@ -199,8 +213,59 @@ test "release: what fails ends it, and nothing is started or packed behind it" {
         assert run_in(box, [.Pack], false, "")?.why == "LICENSE is missing: every package and archive carries it"
         copied("LICENSE", "$box/chord/LICENSE")?
         std.sys.Fs.remove_tree("$box/opt/bin/ld64.lld")?
-        assert run_in(box, [.Build], false, "")?.why == "$box/opt/bin/ld64.lld is missing: brew install lld@21"
+        assert run_in(box, [.Build], false, "")?.why == "ld64.lld is missing: brew install lld@21"
         std.sys.write_text("$box/chord/tool/licences/new.txt", "Mine\n")?
         assert run_in(box, [.Notices, .Formula], false, "")?.why == "the licence new.txt is not in the list"
+    }
+}
+
+priv fn packs_or_why(notarised: Option<Map<str, str>>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let _ = sums_to_pack(notarised)?
+        ""
+    } catch { Refused { why } => why.clone(), _ => ? }
+}
+
+priv fn holds_or_why(version: str, has_npm: bool, sums: Map<str, str>) -> str needs { Programs, std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        holds_them(version, has_npm, sums)?
+        ""
+    } catch { Refused { why } => why.clone(), _ => ? }
+}
+
+test "release: pack takes the notarised bytes alone, and looks into all that it has packed" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("chord-release-")?
+        let given = dir.path().clone()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let box = std.sys.Fs.resolve(given)?
+        provide { std.sys.Fs = Within(box) } {
+            let sums: Map<str, str> = Map.new()
+            for target in targets() {
+                std.sys.Fs.make_dir_all(above(target.binary()))?
+                std.sys.write_text(target.binary(), bytes_in(target.name()))?
+                sums.insert(target.binary(), sha256(std.bytes.of_str(bytes_in(target.name()))))
+            }
+            assert sums_to_pack(.None)? == sums && sums_to_pack(.Some(sums.clone()))? == sums
+            let (arm, seen): (str, Map<str, str>) = ("build/release/darwin-arm64/chord", Map.new())
+            assert packs_or_why(.Some(seen.clone()))? == "$arm has no notarisation recorded; run notarise first"
+            seen.insert(arm.clone(), "0")
+            assert packs_or_why(.Some(seen.clone()))? == "$arm is not the binary notarised: its sha256 is ${sums.get_cloned(arm) ?? ""}, notarise recorded 0"
+            seen.insert(arm.clone(), sums.get_cloned(arm) ?? "")
+            seen.insert("build/release/darwin-x64/chord", sums.get_cloned("build/release/darwin-x64/chord") ?? "")
+            assert packs_or_why(.Some(seen.clone()))? == "build/release/linux-x64/chord has no build recorded; run build first"
+            seen.insert("build/release/linux-x64/chord", "0")
+            assert packs_or_why(.Some(seen))?.starts_with("build/release/linux-x64/chord is not the binary built: ")
+            provide { Mac("", ""), Recorder } {
+                holds_them("1.2.0", true, sums)?
+                let calls = [words_of(call) for call in Calls.all()]
+                assert calls.len() == 8 && calls[1] == "tar -xzf build/release/tgz/chorded-chord-darwin-arm64-1.2.0.tgz -C build/release/unpacked package/bin/chord"
+                assert !std.sys.Fs.exists("build/release/unpacked")?
+                sums.insert("build/release/linux-x64/chord", "0")
+                assert holds_or_why("1.2.0", false, sums)? == "the chord in build/release/archives/chord-linux-x64.tar.gz is not build/release/linux-x64/chord"
+            }
+            // One that says nothing and unpacks nothing.
+            provide { Saying(""), Recorder } { assert holds_or_why("1.2.0", false, sums)?.starts_with("the chord in build/release/archives/chord-darwin-arm64") }
+        }
     }
 }

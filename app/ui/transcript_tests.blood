@@ -11,6 +11,13 @@ priv fn entry(body: chord.transcript.Body, stage: Stage = .Over) -> (str, str) {
     (std.text.join(rows.slice(0, r.len()), "\n"), parts[1].clone())
 }
 
+/// An entry of a turn that runs, as it is drawn alone. `beside` are the agents of the window, in their colours' order.
+fn entry_drawn(body: chord.transcript.Body, look: Look, width: u64, agent: str, is_open: bool, beside: Vec<str> = [], key: str = "") -> cellkit.Rows {
+    let r = entry_rows(body, .Live, .{}, look, width, agent, Detail { is_open, key: key.clone(), tints: [Tint { name: beside[i].clone(), colour: i } for i in 0..beside.len()] })
+    if !is_selectable(body) { r.bar() }
+    r
+}
+
 priv fn step(content: str, status: str) -> chord.transcript.PlanStep { chord.transcript.PlanStep { content: content.clone(), priority: "", status: status.clone() } }
 
 test "a step of a plan is the first line of its text, cut in the middle" {

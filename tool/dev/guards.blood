@@ -1,0 +1,253 @@
+/// What has to hold before a release begins. Nothing here changes anything but build/, and `npm login`, which comes behind all the rest.
+namespace dev
+
+/// The profile of the login keychain with the team's key for notarytool.
+const NOTARY: str = "roost-notary"
+/// Where tool/linux/box.ts builds, for both processors, and what it makes that of.
+const BOX: str = "chord-blood-arm64"
+const BOX_IMAGE: str = "chord-blood:arm64"
+const BOX_UP: str = "deno run --no-remote --no-lock -A tool/linux/box.ts up"
+
+/// What a release is of and does. `is_publishing` counts in a dry run too: it looks at all that the release would.
+@derive(Eq, Show)
+struct Plan { version: str, current: str, stages: Vec<Stage>, is_dry: bool = false }
+
+fn Plan.is_publishing(p: Plan) -> bool { p.stages.contains(Stage.Publish) }
+
+/// The guards of a release that begins.
+fn preflight(plan: Plan) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    clean_tree()?
+    if plan.is_publishing() && !plan.is_dry { terminal_there()? }
+    free_on_npm(plan)?
+    pins_exist()?
+    if plan.is_publishing() {
+        origin_is_ours()?
+        level_with_origin(channel_in(plan.version)?)?
+        untagged(tag_of(plan.version))?
+        gh_signed_in()?
+        if draft_at(tag_of(plan.version))?.is_some() { fail Refused { why: "${tag_of(plan.version)} has a draft release on GitHub already" } }
+    }
+    if plan.version != plan.current { signing_is_on()? }
+    ready_for(plan.stages, plan.is_dry)?
+}
+
+/// The guards of what the stages need, the sign-in to npm last: it may change the person's settings.
+fn ready_for(stages: [Stage], is_dry: bool) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    tools_there(stages)?
+    if has_stage(stages, .Notarise) { notary_answers()? }
+    if has_stage(stages, .Sign) { trial_signature()? }
+    npm_signed_in(is_dry)?
+}
+
+fn has_stage(stages: [Stage], one: Stage) -> bool { stages.any({ stage => stage == one }) }
+
+fn tag_of(version: str) -> str { "v$version" }
+
+/// Untracked files count, as they are built from too. git does not write its index for this.
+fn dirt() -> str needs { Programs } fails { Refused } { git_said(["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"])? }
+
+fn clean_tree() needs { Programs } fails { Refused } {
+    let dirty = dirt()?
+    if !dirty.trim().is_empty() { fail Refused { why: "the tree is not clean:\n${dirty.trim_end()}" } }
+}
+
+fn is_terminal() -> bool needs { std.sys.Stdio } { std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) }
+
+/// Asked before all is built and notarised for nothing.
+fn terminal_there() needs { std.sys.Stdio } fails { Refused } { if !is_terminal() { fail Refused { why: "npm publish asks in the terminal to authorise each publish; run this with stdin and stdout on a terminal" } } }
+
+/// Whether npm has this very version of the package.
+fn is_published(package: str, version: str) -> bool needs { Programs } fails { Refused } {
+    let answer = viewed("$package@$version", "version")? ?? ""
+    if !answer.is_empty() && answer != version { fail Refused { why: "npm view $package@$version answered with another version" } }
+    !answer.is_empty()
+}
+
+/// A release that was stopped is finished and not passed over; one whose state is lost is finished by hand, and not guessed at.
+priv fn free_on_npm(plan: Plan) needs { Programs } fails { Refused } {
+    if plan.version != plan.current && !is_published(PACKAGE, plan.current)? { fail Refused { why: "$PACKAGE@${plan.current} is not published yet; $GO_ON without --bump finishes it" } }
+    if is_published(PACKAGE, plan.version)? { fail Refused { why: "$PACKAGE@${plan.version} is on npm already" } }
+    for name in npm_names() { if name != PACKAGE && is_published(name, plan.version)? { fail Refused { why: "$name@${plan.version} is on npm already" } } }
+}
+
+/// Every agent that chord starts by npx or uvx can be had at the version it is pinned at.
+fn pins_exist() needs { Programs } fails { Refused } {
+    for agent in chord.agents.known() {
+        match agent.runner {
+            .Npx => {
+                let (package, version) = pin_of(agent.argv[2])?
+                if !is_published(package, version)? { fail Refused { why: "npm has no $package@$version, which core/agents.blood pins: release $package first, or pin a version npm has" } }
+            },
+            .Uvx => {
+                let (package, version) = pin_of(agent.argv[1])?
+                if !is_on_pypi(package, version)? { fail Refused { why: "PyPI has no $package@$version, which core/agents.blood pins: pin a version PyPI has" } }
+            },
+            .Cli | .Settings => {},
+        }
+    }
+}
+
+priv fn pin_of(spec: str) -> (str, str) fails { Refused } {
+    let parts = spec.split("@")
+    let version = parts[parts.len() - 1].clone()
+    if chord.versions.parsed(version).is_none() { fail Refused { why: "core/agents.blood pins $spec at no version" } }
+    (spec[..spec.len() - version.len() - 1].clone(), version)
+}
+
+/// By its public JSON; `-q` keeps the person's settings of curl out.
+priv fn is_on_pypi(package: str, version: str) -> bool needs { Programs } fails { Refused } {
+    let url = "https://pypi.org/pypi/$package/$version/json"
+    let ended = tried(Call { program: "curl", args: ["-q", "--silent", "--proto", "=https", "--max-time", "30", "--output", "/dev/null", "--write-out", "%{http_code}", url] })?
+    let status = ended.out.trim()
+    if ended.is_ok() && status == "200" { return true }
+    if ended.is_ok() && status == "404" { return false }
+    fail Refused { why: "PyPI did not answer for $package@$version${if is_digits(status) && status != "000" { ": status $status" } else { "" }}" }
+}
+
+/// Origin is where the tag goes, and gh makes the draft: neither may be another repository. An address can have a password in it, so it is not told.
+fn origin_is_ours() needs { Programs, std.sys.Env } fails { Refused } {
+    let repository = std.sys.Env.var("GH_REPO") ?? ""
+    if !repository.is_empty() && std.text.lower(repository) != std.text.lower(REPOSITORY) { fail Refused { why: "GH_REPO is another repository; a release drafts in $REPOSITORY alone" } }
+    let host = std.sys.Env.var("GH_HOST") ?? ""
+    if !host.is_empty() && host != "github.com" { fail Refused { why: "GH_HOST is another host; a release drafts on github.com alone" } }
+    let asked: Vec<(str, Vec<str>)> = [("origin", ["remote", "get-url", "origin"]), ("origin's push", ["remote", "get-url", "--push", "--all", "origin"])]
+    for (what, args) in asked {
+        for url in git_said(args)?.trim().split("\n") { if !is_our_repository(url) { fail Refused { why: "a release that publishes tags origin and drafts its GitHub release there, and chord is released from $REPOSITORY; $what is another: see git remote -v" } } }
+    }
+}
+
+fn is_our_repository(url: str) -> bool {
+    for start in ["https://github.com/", "git@github.com:", "ssh://git@github.com/"] {
+        if !url.starts_with(start) { continue }
+        let name = std.text.lower(url[start.len()..])
+        if name.ends_with("/") { name = name[..name.len() - 1].clone() }
+        if name.ends_with(".git") { name = name[..name.len() - 4].clone() }
+        return name == std.text.lower(REPOSITORY)
+    }
+    false
+}
+
+/// The commit of git's name for it.
+fn commit_at(name: str) -> str needs { Programs } fails { Refused } { git_said(["rev-parse", "--verify", "$name^{commit}"])?.trim() }
+
+/// The branch that is checked out, or none.
+fn branch_now() -> Option<str> needs { Programs } fails { Refused } {
+    let ended = tried(Call { program: "git", args: ["symbolic-ref", "--short", "HEAD"] })?
+    if ended.is_ok() { .Some(ended.out.trim()) } else { .None }
+}
+
+/// What origin has at this reference now, by a question that writes nothing to the clone. Only an answer of nothing, or of other names that end in this one, says that it has none: one that was cut off says nothing.
+fn on_origin(reference: str) -> Option<str> needs { Programs } fails { Refused } {
+    let found: Option<str> = .None
+    for line in git_said(["ls-remote", "origin", reference.clone()])?.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 2 || !is_object(parts[0]) || (parts[1] != reference && !parts[1].ends_with("/$reference")) { fail Refused { why: "git ls-remote origin $reference gave an answer that is no reference" } }
+        if parts[1] == reference { found = .Some(parts[0].clone()) }
+    }
+    found
+}
+
+priv fn is_object(name: str) -> bool { (name.len() == 40 || name.len() == 64) && std.enc.is_lower_hex(name) }
+
+priv fn level_with_origin(channel: Option<str>) needs { Programs } fails { Refused } {
+    let wanted = channel ?? "main"
+    let branch = branch_now()? ?? commit_at("HEAD")?
+    if branch != wanted { fail Refused { why: if channel is .Some(name) { "a release on channel $name publishes only from branch $name; HEAD is $branch" } else { "a release that publishes runs from main; HEAD is $branch" } } }
+    let (head, origin) = (commit_at("HEAD")?, on_origin("refs/heads/$wanted")? ?? "nothing")
+    if head != origin { fail Refused { why: "$wanted is not origin/$wanted: $wanted is $head, origin/$wanted is $origin" } }
+}
+
+/// What a tag is on, here and on origin: a commit, or, of one that is on none, that other object.
+@derive(Eq, Show)
+struct TagAt { here: Option<str>, origin: Option<str> }
+
+fn tag_at(tag: str) -> TagAt needs { Programs } fails { Refused } {
+    let name = "refs/tags/$tag"
+    let ended = tried(Call { program: "git", args: ["rev-parse", "-q", "--verify", name.clone()] })?
+    // Quietly and with 1 it says that there is none; anything else says nothing of the tag.
+    let is_none = ended.exit is .Code { code } && code == 1
+    if !ended.is_ok() && !is_none { fail Refused { why: "git does not say whether $tag is a tag here" } }
+    let commit = tried(Call { program: "git", args: ["rev-parse", "-q", "--verify", "$name^{commit}"] })?
+    // One with a message is an object of its own, and its commit is behind it.
+    let origin = on_origin("$name^{}")?
+    TagAt { here: if is_none { .None } else { .Some((if commit.is_ok() { commit.out } else { ended.out }).trim()) }, origin: if origin.is_some() { origin } else { on_origin(name)? } }
+}
+
+priv fn untagged(tag: str) needs { Programs } fails { Refused } {
+    let at = tag_at(tag)?
+    if at.here.is_some() { fail Refused { why: "$tag is a tag already" } }
+    if at.origin is .Some(commit) { fail Refused { why: "$tag is a tag on origin already: $commit" } }
+}
+
+/// The version commit is signed as git is set up, and not in another way.
+fn signing_is_on() needs { Programs } fails { Refused } {
+    let ended = tried(Call { program: "git", args: ["config", "--type=bool", "--get", "commit.gpgsign"] })?
+    if !ended.is_ok() || ended.out != "true\n" { fail Refused { why: "commit.gpgsign is not on in git's settings, and the version commit has to be signed" } }
+}
+
+/// It names the person's accounts, so nothing of what it says is told.
+fn gh_signed_in() needs { Programs } fails { Refused } { if !tried(Call { program: "gh", args: ["auth", "status", "--hostname", "github.com"] })?.is_ok() { fail Refused { why: "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in" } } }
+
+/// Notarytool can use the team's key. Its answer names what was sent before.
+priv fn notary_answers() needs { Programs } fails { Refused } {
+    let words = "xcrun notarytool history --keychain-profile $NOTARY"
+    if !tried(Call { program: "xcrun", args: ["notarytool", "history", "--keychain-profile", NOTARY] })?.is_ok() { fail Refused { why: "`$words` failed: without it nothing can be notarised" } }
+}
+
+/// The key, the certificate and Apple's clock, proven on a copy of a small program.
+priv fn trial_signature() needs { Programs, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
+    fresh("build/trial")?
+    copy_as("/usr/bin/true", "build/trial/true", 0o755)?
+    sign_as_team("build/trial/true")?
+    std.sys.Fs.remove_tree("build/trial")?
+}
+
+/// The programs that a stage starts by their names.
+priv fn programs_of(stage: Stage) -> Vec<str> {
+    match stage {
+        .Install | .Quality | .Notices => ["blood"],
+        .Build => ["blood", "deno", "docker", "codesign", "file", "objdump", "otool", "vtool"],
+        .Sign => ["codesign"],
+        .Selftest => ["arch", "docker"],
+        .Notarise => ["codesign", "ditto", "xcrun"],
+        .Pack => ["codesign", "file", "node", "npm", "objdump", "otool", "tar", "vtool"],
+        .Formula => [],
+        .Publish => ["gh", "npm"],
+    }
+}
+
+/// All that the stages start is there, and as it has to be.
+fn tools_there(stages: [Stage]) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let seen: Set<str> = Set.new()
+    for stage in stages { for name in programs_of(stage) {
+        if !seen.insert(name.clone()) { continue }
+        if !tried(Call { program: "/usr/bin/which", args: [name.clone()] })?.is_ok() { fail Refused { why: "$name is not on PATH, and ${stage.word()} needs it" } }
+    } }
+    if has_stage(stages, .Build) {
+        let _ = linker()?
+        // As box.ts asks of it: it runs, and has no network any more.
+        let ended = tried(Call { program: "docker", args: ["container", "inspect", "--format", "{{.State.Running}} {{len .NetworkSettings.Networks}}", BOX] })?
+        if !ended.is_ok() || ended.out.trim() != "true 0" { fail Refused { why: "the Linux container $BOX is not up: $BOX_UP" } }
+    }
+    if has_stage(stages, .Selftest) {
+        if !tried(Call { program: "arch", args: ["-x86_64", "/usr/bin/true"] })?.is_ok() { fail Refused { why: "Rosetta is missing, and selftest starts the binary for Intel Macs: softwareupdate --install-rosetta" } }
+        if !tried(Call { program: "docker", args: ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE] })?.is_ok() { fail Refused { why: "the image $BOX_IMAGE is missing, and selftest starts the Linux binaries in it: $BOX_UP" } }
+    }
+    if has_stage(stages, .Pack) {
+        bsdtar_there()?
+        npm_reviewed()?
+    }
+}
+
+/// The person that npm knows, asked for by its status alone, and signed in once if there is none.
+fn npm_signed_in(is_dry: bool) needs { Programs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    if npm_knows_person()? { return }
+    if is_dry { return say("dry run: would run npm login: npm whoami failed")? }
+    if !is_terminal() { fail Refused { why: "npm login needs stdin and stdout on a terminal; rerun this release in a terminal." } }
+    say("npm whoami failed; npm login will use this terminal and may open a browser.")?
+    say("npm may save credentials and registry settings.")?
+    if !tried(Call { program: "npm", args: ["login"], way: .Handed })?.is_ok() { fail Refused { why: "npm login did not complete; release stopped" } }
+    if !npm_knows_person()? { fail Refused { why: "npm whoami still failed after login; release stopped" } }
+}
+
+priv fn npm_knows_person() -> bool needs { Programs } fails { Refused } { tried(Call { program: "npm", args: quiet_npm(["whoami"]) })?.is_ok() }

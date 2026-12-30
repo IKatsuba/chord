@@ -1,4 +1,4 @@
-/// Edited by hand for each release.
+/// Set by `blood run dev.main -- release chord --bump`, which finds the version by the form of its line.
 namespace chord
 
 /// The version chord says it is.

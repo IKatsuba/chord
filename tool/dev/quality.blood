@@ -1,0 +1,36 @@
+/// Blood's checks and the whole suite, or only what CI leaves out, where it passed the very commit.
+namespace dev
+
+/// What gh is asked: that there is a job `check` of GitHub's own runner on the commit, and none that has not passed.
+priv const PASSED: str = "[.check_runs[] | select(.name == \"check\" and .app.slug == \"github-actions\") | .conclusion] | length > 0 and all(. == \"success\")"
+
+/// Whether CI passed the commit, or none if that cannot be known. What gh says of a failure is not told.
+priv fn passed_ci(commit: str) -> Option<bool> needs { Programs } {
+    let ended = tried(Call { program: "gh", args: ["api", "--hostname", "github.com", "repos/$REPOSITORY/commits/$commit/check-runs?check_name=check&per_page=100", "--jq", PASSED] }) catch { Refused { .. } => return .None }
+    if !ended.is_ok() { return .None }
+    match ended.out {
+        "true\n" => .Some(true),
+        "false\n" => .Some(false),
+        _ => .None,
+    }
+}
+
+/// `commit` is none where the tree is not that of a commit. The tests of the clock are left to a machine with nothing else running, which GitHub's Mac is not.
+fn quality(commit: Option<str>) needs { Programs, std.sys.Env, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let here = "blood check and the suite run here"
+    let is_passed = false
+    if commit is .Some(sha) {
+        let short = sha[..9]
+        let passed = passed_ci(sha)
+        is_passed = passed == .Some(true)
+        say(if passed is .Some(its) { if its { "CI passed $short: blood check and the suite are left out" } else { "CI has not passed $short: $here" } } else { "gh does not say whether CI passed $short: $here" })?
+    } else { say("the tree is not clean: $here")? }
+    blood(["lint"], .None)?
+    if !is_passed {
+        blood(["check"], .None)?
+        blood(["test", "--skip-tag", "clock"], .None)?
+    }
+    blood(["test", "--tag", "clock"], .Some(env_with("BLOOD_JOBS", "1") { _ => true }))?
+}
+
+priv fn blood(args: Vec<str>, env: Option<Vec<str>>) needs { Programs } fails { Refused } { let _ = ran(Call { program: "blood", args: args.clone(), env: env.clone(), way: .Shown })? }

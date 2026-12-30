@@ -79,11 +79,8 @@ Run the project's `dev` CLI with `blood run dev.main -- <command>`.
   Teams use `--fake` and still need the wall for live checks. A later
   `--agent-command` overrides the scripted agent. A later `-C` or `--cwd`
   overrides the QA working folder.
-- `release chord` runs `build`, `notices`, `pack` and `formula` in order.
-  Select stages with `--only build,notices` or narrow the run with
-  `--from`, `--to` (both inclusive) and `--skip`. Both `--only` and `--skip`
-  take comma-separated names. Use `--without-npm` only with `pack`.
-  See `blood run dev.main -- release --help` and Tables and notices below.
+- **`release chord` alone publishes.** Teams use `--only` with local stages.
+  See Release below and `blood run dev.main -- release --help`.
 
 To build darwin-x64 on Apple silicon put Homebrew's `lld@21` on PATH.
 The binaries run under Rosetta.
@@ -154,8 +151,8 @@ Below 51 columns Shift+← and Shift+→ pan. On a phone the arrows on the
 key row step through a moving recording. Swipe sideways on a cut recording
 to pan and up or down to scroll the page.
 
-At each release set the version in `core/version.blood`, then make the ten
-recordings again. Requires tmux. Set model names in `tool/recordings/scenes.ts`
+After a stable release make the ten recordings again. Requires tmux.
+Set model names in `tool/recordings/scenes.ts`
 and `tool/recordings/bugfix.md`. The prompts and settings are in `scenes.ts`.
 
 ```sh
@@ -232,8 +229,8 @@ A background job can inherit an ignored SIGINT.
 Put `@tag("clock")` before a test that bounds elapsed time from above or
 depends on what falls into one frame or window; a mere guard against hanging
 needs no tag. Both Linux jobs run these tests one at a time. GitHub's Mac
-skips them. Before a release run `BLOOD_JOBS=1 blood test --tag clock` by
-hand on a Mac with nothing else running. Plain `blood test` runs all.
+skips them. The release's `quality` stage runs them on the Mac with
+`BLOOD_JOBS=1 blood test --tag clock`. Plain `blood test` runs all.
 
 `blood test` has no `--target`. On Apple silicon it tests arm64 only.
 For Intel Macs check `app/host` with this probe and the live checks below.
@@ -437,7 +434,6 @@ Edit these tables by hand. Keep each file's format and licence.
 
 - `core/agents.blood` — ACP registry IDs, packages and pinned versions.
   Keep one `KnownAgent { name:` line per agent for `tool/live/runtimes.ts`.
-- `core/version.blood` — set chord's version at each release.
 - `core/price_data.blood` — @pydantic/genai-prices 0.4.1, one line per model.
 - `core/currency_signs.blood` — copy en-US signs from ICU 78.1 (CLDR 48).
 - `cells/width.blood` — sort chord's wide and zero-width range pairs.
@@ -454,33 +450,62 @@ and sum reported by the notices test before updating the sum there.
 blood test tool/dev
 ```
 
-Make all four builds on one Apple silicon Mac with `lld@21` installed
-and Docker running. Use the `linux_box` function above. Output goes in
-`build/release/`. Run `linux_box down` even if a step fails.
+## Release
+
+**`release chord` publishes to npm, pushes a tag and makes a GitHub draft.**
+Only the owner, or main on the owner's word, may run `sign`, `notarise`,
+`publish` or use `--bump`, `--channel` or `--dry-run`.
+
+Teams may run the other stages locally with `--only`. If a release is
+unfinished, even a local selection resumes it. Run only `--only notices`
+in that case. Local Mac builds are signed ad hoc.
+
+For local packaging use an Apple silicon Mac with `lld@21` and Docker.
+Use `linux_box` above and run `linux_box down` even on failure.
 
 ```sh
 linux_box up &&
-blood run dev.main -- release chord &&
+blood run dev.main -- release chord --only build,notices,pack,formula &&
 ruby -c build/release/chord.rb
 linux_box down
 ```
 
-- `build` signs both Mac binaries ad hoc. It checks the binary type,
-  libraries and minimum versions, the Mac signatures and identifiers,
-  and the Linux loaders. It refuses a path under the builder's home or
-  the Linux build user's home in any binary.
-- `notices` runs on any system and writes `NOTICES`. It refuses missing
-  packages and discrepancies with `tool/notices.json` in Blood's version,
-  pins, licences or notices.
-- `pack` repeats both checks, replaces the archives and npm folders and
-  removes old npm tarballs and the formula. It requires macOS's bsdtar,
-  the licence and this tree's README. Only `pack` runs npm, in isolation.
-  It checks Node and npm against the reviewed hashes, refuses outside
-  settings and checks each tarball's file list. Use `--without-npm` only
-  to skip the npm tarballs.
-- `formula` requires a stable version and all four archives matching
-  `archives/SHA256SUMS`. Check the formula with `ruby -c` and the tests
-  above. The only Homebrew command allowed is `brew --prefix lld@21`.
+Stages in order, with output in `build/release/`.
+
+- `install` fetches the pinned Blood packages.
+- `quality` runs lint and clock tests, plus check and suite unless CI passed.
+- `build` builds and checks all four binaries.
+- `sign` signs both Mac binaries with the Developer ID and hardened runtime.
+- `selftest` starts each binary with `--version` alone.
+- `notarise` submits both Mac binaries to Apple and records their checksums.
+- `notices` checks `tool/notices.json` and writes `NOTICES` on any system.
+- `pack` checks archives and npm tarballs and writes `SHA256SUMS`.
+- `formula` writes `chord.rb` from the checked archives for stable versions.
+- `publish` sends npm packages (platforms first), the tag and a GitHub draft.
+
+Local `pack` takes `--without-npm` to skip npm tarballs. Packing them needs
+the reviewed Node and npm in isolation. The only Homebrew command allowed
+is `brew --prefix lld@21`.
+
+For a release you also need Rosetta, one Developer ID Application identity and
+the `roost-notary` keychain profile. Run `linux_box up` first. Start in a
+terminal with `gh` signed in and a clean `main` level with `origin`
+(`IKatsuba/chord`), or the matching branch for `--channel`. npm runs
+`npm login` if needed and asks for browser approval five times. `--bump`
+commits and pushes `core/version.blood` before the stages. Enable
+`commit.gpgsign`.
+
+`--dry-run` takes the release lock, signs with the Developer ID and packs
+the tree's current version. It only previews the bump, npm login, Apple
+submission and publication. Only `build/` and tool caches keep changes.
+
+After a break rerun `blood run dev.main -- release chord` without `--bump`.
+To abandon a stopped release, `rm -r .release/chord` discards its state.
+This undoes no push or publication. Once npm has any package, finish the run.
+
+Write the notes and publish the GitHub draft to make the archives public.
+For a stable release, then put `build/release/chord.rb` in the tap (CHD-852)
+and remake the site's recordings (Website above).
 
 Get separate reviewer approval before the Node control on a Mac.
 
@@ -571,7 +596,7 @@ site/recording_page.blood one recording, its bar and buttons
 site/recordings/      ten sessions at three sizes each
 site/tool/            build, preview and browser checks
 site/web/             page and script for wterm and Wasm
-tool/dev/             run chord from source, build and pack releases
+tool/dev/             run chord from source and publish releases
 tool/ending/          keeper exit fixture
 tool/fake/            chord with scripted agents and fixture limits
 tool/gating/          Linux gate probe

@@ -18,6 +18,8 @@ pub struct Call { pub program: str, pub args: Vec<str> = [], pub cwd: str = "", 
 @derive(Eq, Show)
 pub struct Ended { pub exit: std.sys.Exit = .Code { code: 0 }, pub out: str = "", pub err: str = "" }
 
+fn Ended.is_ok(e: Ended) -> bool { if e.exit is .Code { code } { code == 0 } else { false } }
+
 pub service Programs {
     fn run(call: Call) -> Ended fails { std.sys.IoError };
 }
@@ -62,9 +64,12 @@ priv fn env_map(entries: [str]) -> std.sys.EnvMap fails { std.Malformed } {
     out
 }
 
+/// Runs it, however it ends.
+fn tried(call: Call) -> Ended needs { Programs } fails { Refused } { Programs.run(call) catch { std.sys.IoError { kind, .. } => fail Refused { why: "${call.program} cannot be started: ${kind.message()}" } } }
+
 /// Runs it, and refuses any end but status 0, telling what it said unless that is a `secret`.
 pub fn ran(call: Call, is_secret: bool = false) -> Ended needs { Programs } fails { Refused } {
-    let ended = Programs.run(call) catch { std.sys.IoError { kind, .. } => fail Refused { why: "${call.program} cannot be started: ${kind.message()}" } }
+    let ended = tried(call)?
     let how = match ended.exit {
         .Code { code } => if code == 0 { return ended } else { "$code" },
         .Signal { number } => chord.session.signal_name(number.to_i32()),
@@ -75,6 +80,12 @@ pub fn ran(call: Call, is_secret: bool = false) -> Ended needs { Programs } fail
     words.append_cloned(call.args)
     fail Refused { why: "${std.text.join(words, " ")} ended with $how${if is_secret || !(call.way is .Heard) { "" } else { ": $said" }}" }
 }
+
+/// What git says on stdout. What it says of a failure can hold an address with a password, or folders of the person's, so just how it ended is told.
+fn git_said(args: Vec<str>) -> str needs { Programs } fails { Refused } { ran(Call { program: "git", args: args.clone() }, true)?.out }
+
+/// Waits, by a program like all else, so that a test need not.
+fn pause(seconds: u64) needs { Programs } fails { Refused } { let _ = ran(Call { program: "/bin/sleep", args: ["$seconds"] })? }
 
 /// What it says on stdout.
 pub fn said(program: str, args: Vec<str>) -> str needs { Programs } fails { Refused } { ran(Call { program: program.clone(), args: args.clone() })?.out }

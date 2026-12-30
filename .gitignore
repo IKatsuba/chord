@@ -2,7 +2,7 @@
 /chord
 /build/
 /.release/
-/packages/cursor-cloud-acp/dist/
+dist/
 node_modules/
 .DS_Store
 .claude/settings.local.json

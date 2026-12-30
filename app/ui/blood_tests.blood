@@ -175,3 +175,19 @@ test "blood: nothing floods a request that is there already" {
     h.w.set_blood(true, h.now())
     assert h.w.is_blood && h.w.flood.is_none()
 }
+
+test "blood: the splash has the drop in dim alone, with a gap for its light" {
+    let large: Vec<str> = ["      █", "     ███", "   ▄█████▄", "  █████████", " ███████████", " ██ ████████", " ▀██▄██████▀", "   ▀█████▀"]
+    let small: Vec<str> = ["  ▄██▄", " ▄████▄", " █ ████", " ▀████▀"]
+    for (cols, rows, want) in [(120u64, 36u64, large), (20, 10, small)] {
+        let mark = splash_plates("fake", 0, "", cols, rows, true)[0].clone()
+        let g = terminal.new_grid(cols, rows)
+        for i in 0..mark.height { mark.rows.paint(mut g, i, 0, i, cols) }
+        let seen = cellkit.golden(g).lines()
+        for i in 0..want.len() { assert seen[i] == want[i] }
+        for y in 0..mark.height { for x in 0..cols { if terminal.cell_text(g, x, y) != " " {
+            let style = terminal.cell_style(g, x, y)
+            assert style == terminal.Style { fg: terminal.Color.Default, bg: terminal.Color.Default, attr: terminal.ATTR_DIM }
+        } } }
+    }
+}

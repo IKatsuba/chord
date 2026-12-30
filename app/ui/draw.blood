@@ -355,7 +355,7 @@ priv fn Window.lay_splash(mut w: Window, cols: u64, rows: u64, now: chord.sessio
     let .Some(s) = w.app.sessions.get_view(w.here()) else { return }
     let from = w.splash_from ?? now.ms
     w.splash_from = .Some(from)
-    w.plates = splash_plates(s.spec.agent, now.ms.saturating_sub(from), if w.armed_until > now.ms { ARMED } else { "" }, cols, rows)
+    w.plates = splash_plates(s.spec.agent, now.ms.saturating_sub(from), if w.armed_until > now.ms { ARMED } else { "" }, cols, rows, w.is_blood)
     w.caret = .None
 }
 

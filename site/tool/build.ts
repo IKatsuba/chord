@@ -106,6 +106,8 @@ export async function build(base: string, out?: string) {
   copy("build/release/NOTICES", `${dir}/NOTICES.txt`);
   for (const file of filesIn("site/recordings")) copy(`site/recordings/${file}`, `${dir}/recordings/${file}`);
   copy("site/web/page.js", `${dir}/page.js`);
+  // How Vercel answers a path without an extension, there where the site has a host to itself.
+  if (base === "/") copy("site/web/vercel.json", `${dir}/vercel.json`);
   Deno.writeTextFileSync(`${dir}/index.html`, pageFor(Deno.readTextFileSync("site/web/index.html"), base));
   return dir;
 }

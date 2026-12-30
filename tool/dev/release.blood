@@ -46,7 +46,7 @@ fn linker() -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoErr
 }
 
 /// Our environment with this variable, and of the others those that are `kept`.
-priv fn env_with(name: str, value: str, kept: str -> bool) -> Vec<str> needs { std.sys.Env } {
+fn env_with(name: str, value: str, kept: str -> bool) -> Vec<str> needs { std.sys.Env } {
     let out: Vec<str> = ["$name=$value"]
     for (its, was) in std.sys.Env.vars() { if its != name && kept(its) { out.push("$its=$was") } }
     out
@@ -70,7 +70,7 @@ priv fn build_mac(target: Target, binary: str) needs { Programs, std.sys.Env, st
     ()
 }
 
-priv fn build() needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+fn build() needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     for target in targets() {
         let binary = target.binary()
         fresh(above(binary))?
@@ -151,7 +151,7 @@ priv fn holds_them(version: str, has_npm: bool, sums: Map<str, str>) needs { Pro
 }
 
 /// `notarised` is what notarise gave, or none in a local run.
-priv fn pack(version: str, has_npm: bool, notarised: Option<Map<str, str>>) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+fn pack(version: str, has_npm: bool, notarised: Option<Map<str, str>>) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     needed("LICENSE")?
     for target in targets() { checked(target, target.binary())? }
     let sums = sums_to_pack(notarised)?
@@ -170,7 +170,7 @@ priv fn pack(version: str, has_npm: bool, notarised: Option<Map<str, str>>) need
     if notarised.is_none() { say("these Mac binaries are not notarised: for this machine, not for a release")? }
 }
 
-priv fn write_formula(version: str) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+fn write_formula(version: str) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let file = "$ARCHIVES/$SUMS"
     if !std.sys.Fs.exists(file)? { fail Refused { why: "$file is missing; run pack first" } }
     let sums = sums_in(text_of(file)?)?
@@ -181,26 +181,4 @@ priv fn write_formula(version: str) needs { std.sys.Fs, std.sys.Stdio, std.os.Li
     }
     write_file(FORMULA, std.bytes.of_str(text), 0o644)?
     say(FORMULA)?
-}
-
-/// Runs these stages in their order, in the tree it is run in. The first refusal ends it.
-fn release(stages: [Stage], has_npm: bool) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
-    let version = version_of(text_of("core/version.blood")?)?
-    let notarised: Option<Map<str, str>> = .None
-    for stage in stages {
-        match stage {
-            .Build => build()?,
-            .Notices => write_notices()?,
-            .Pack => {
-                pack(version, has_npm, notarised)?
-                if !stages.any({ other => other == Stage.Formula }) { say("run formula next: an earlier one is of other archives and is gone")? }
-            },
-            .Formula => write_formula(version)?,
-            .Sign => sign()?,
-            .Selftest => selftest(version)?,
-            .Notarise => notarised = .Some(notarise()?),
-            // The command line does not name these yet, nor the three above.
-            .Install | .Quality | .Publish => fail Refused { why: "there is no stage ${stage.word()} yet" },
-        }
-    }
 }

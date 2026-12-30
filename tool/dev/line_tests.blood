@@ -1,4 +1,4 @@
-/// The command line of docs/design/CHD-861.md, read with nothing run, and what is told and left with.
+/// The command line of docs/design/CHD-861.md and CHD-862.md, read with nothing run, and what is told and left with.
 namespace dev
 
 /// The words of a line, as a shell without quotes splits them.
@@ -6,29 +6,44 @@ priv fn line(words: str) -> Vec<str> { if words.is_empty() { [] } else { words.s
 
 test "line: help is told for no words, for its option, and wherever that stands in a release before --" {
     for words in ["", "--help", "-h", "--"] { assert asked(line(words)) == Asked.Help { text: top_help() } }
-    for words in ["release --help", "release -h", "release chord --only build --help", "release --help extra more", "release --only sign --help", "release --skip build --skip pack -h"] { assert asked(line(words)) == Asked.Help { text: release_help() } }
+    for words in ["release --help", "release -h", "release chord --only build --help", "release --help extra more", "release --only compile --help", "release --skip build --skip pack -h"] { assert asked(line(words)) == Asked.Help { text: release_help() } }
     assert asked(line("release chord -- --help")) == Asked.Refuse { help: release_help(), why: "Too many arguments: --help" }
 }
 
-test "line: a release runs the stages that are left, in their own order" {
+const ALL_WORDS: str = "install quality build sign selftest notarise notices pack formula publish"
+
+test "line: a release runs the stages that are left, in their own order, and is local only if nothing in it is a release's" {
     let cases = [
-        ("release chord", "build notices pack formula", true),
+        ("release chord", ALL_WORDS.clone(), false),
         ("release chord --only build", "build", true),
         ("release chord --only=formula,build", "build formula", true),
-        ("release chord --skip build,notices", "pack formula", true),
-        ("release --from notices chord --without-npm", "notices pack formula", false),
-        ("release chord --to pack", "build notices pack", true),
+        ("release chord --only install,quality,build,selftest,notices,pack,formula", "install quality build selftest notices pack formula", true),
+        ("release chord --skip install,quality,sign,notarise,publish --without-npm", "build selftest notices pack formula", true),
+        ("release chord --only sign", "sign", false),
+        ("release chord --only notarise", "notarise", false),
+        ("release chord --to pack", "install quality build sign selftest notarise notices pack", false),
+        ("release --from notices chord", "notices pack formula publish", false),
         ("release chord --from notices --to pack --skip notices", "pack", true),
         ("release chord --from pack --to pack", "pack", true),
-        ("release -- chord", "build notices pack formula", true),
+        ("release chord --only notices --channel next", "notices", false),
+        ("release chord --only notices --dry-run", "notices", false),
+        ("release chord --dry-run", ALL_WORDS.clone(), false),
+        ("release chord --bump minor --dry-run", ALL_WORDS.clone(), false),
+        ("release -- chord", ALL_WORDS.clone(), false),
     ]
-    for (words, want, npm) in cases {
-        let .Release { stages, has_npm } = asked(line(words)) else { assert false; return }
-        assert std.text.join([stage.word() for stage in stages], " ") == want && has_npm == npm
+    for (words, want, is_local) in cases {
+        let .Release { chosen } = asked(line(words)) else { assert false; return }
+        assert std.text.join([stage.word() for stage in chosen.stages], " ") == want && chosen.is_local() == is_local
+        assert chosen.is_dry == words.contains("--dry-run") && chosen.has_npm == !words.contains("--without-npm") && chosen.is_named == (words.contains("--only") || words.contains("--from"))
     }
+    let .Release { chosen } = asked(line("release chord --bump=1.0.0 --channel next")) else { assert false; return }
+    assert chosen.bump == .Some("1.0.0") && chosen.channel == .Some("next")
 }
 
-const EXPECTED: str = "Expected values: \"build\", \"notices\", \"pack\", \"formula\""
+const EXPECTED: str = "Expected values: \"install\", \"quality\", \"build\", \"sign\", \"selftest\", \"notarise\", \"notices\", \"pack\", \"formula\", \"publish\""
+const DRY_ALONE: str = "--dry-run stops before publish, so --only publish has nothing to run."
+const NEEDS_PUBLISH: str = "--bump needs publish, and these options leave out publish. To try a version, add --dry-run and keep publish."
+const FOR_LOCAL: str = "--without-npm is for local runs, and these options make a release."
 
 test "line: what cannot be read is refused, and the first fault in the page's order is told" {
     for (words, want) in [
@@ -52,21 +67,34 @@ test "line: what cannot be read is refused, and the first fault in the page's or
         ("release chord --only build --skip pack", "Option \"--only\" conflicts with option \"--skip\"."),
         ("release chord --to pack --from sign --only build", "Option \"--only\" conflicts with option \"--from\"."),
         ("release chord --only build --to pack", "Option \"--only\" conflicts with option \"--to\"."),
-        ("release chord --only sign", "Option \"--only\" must be of type \"stage\", but got \"sign\". $EXPECTED"),
+        ("release chord --only compile", "Option \"--only\" must be of type \"stage\", but got \"compile\". $EXPECTED"),
         ("release chord --only build,,pack", "Option \"--only\" must be of type \"stage\", but got \"\". $EXPECTED"),
         ("release chord --only=", "Option \"--only\" must be of type \"stage\", but got \"\". $EXPECTED"),
         ("release chord --from build,pack", "Option \"--from\" must be of type \"stage\", but got \"build,pack\". $EXPECTED"),
         ("release chord --to a --from b --skip c", "Option \"--skip\" must be of type \"stage\", but got \"c\". $EXPECTED"),
         // The value of an option is no second one.
         ("release chord --skip --skip", "Option \"--skip\" must be of type \"stage\", but got \"--skip\". $EXPECTED"),
-        ("release a b --to sign", "Option \"--to\" must be of type \"stage\", but got \"sign\". $EXPECTED"),
+        ("release a b --to signs", "Option \"--to\" must be of type \"stage\", but got \"signs\". $EXPECTED"),
         ("release chord extra more", "Too many arguments: extra more"),
         ("release cursor-cloud-acp extra", "Too many arguments: extra"),
         ("release cursor-cloud-acp", "Argument \"package\" must be of type \"package\", but got \"cursor-cloud-acp\". Expected values: \"chord\""),
         ("release cursor-cloud-acp --from pack --to build", "Argument \"package\" must be of type \"package\", but got \"cursor-cloud-acp\". Expected values: \"chord\""),
         ("release chord --from pack --to build", none.clone()),
         ("release chord --from pack --to build --without-npm", none.clone()),
-        ("release chord --skip build,notices,pack,formula", none.clone()),
+        ("release chord --skip install,quality,build,sign,selftest,notarise,notices,pack,formula,publish", none.clone()),
+        ("release chord --bump 1.2", "\"1.2\" is neither an exact version (1.2.3) nor one of major, minor, patch, fix."),
+        ("release chord --bump v1.2.3 --only compile", "Option \"--only\" must be of type \"stage\", but got \"compile\". $EXPECTED"),
+        ("release cursor-cloud-acp --bump v1.2.3", "\"v1.2.3\" is neither an exact version (1.2.3) nor one of major, minor, patch, fix."),
+        ("release chord --bump minor --bump=patch", "Option \"--bump\" can only occur once, but was found several times."),
+        ("release chord --channel next --channel next", "Option \"--channel\" can only occur once, but was found several times."),
+        ("release chord --dry-run --only publish", DRY_ALONE.clone()),
+        ("release chord --dry-run --from publish", none.clone()),
+        ("release chord --bump minor --to pack", NEEDS_PUBLISH.clone()),
+        ("release chord --bump minor --to pack --dry-run", NEEDS_PUBLISH.clone()),
+        ("release chord --without-npm", FOR_LOCAL.clone()),
+        ("release chord --from notices --without-npm", FOR_LOCAL.clone()),
+        ("release chord --without-npm --dry-run", FOR_LOCAL.clone()),
+        ("release chord --only pack --channel next --without-npm", FOR_LOCAL.clone()),
         ("release chord --only build --without-npm", "--without-npm leaves npm out of pack, and these options leave out pack."),
         ("release chord --skip pack --without-npm", "--without-npm leaves npm out of pack, and these options leave out pack."),
     ] { assert asked(line(words)) == Asked.Refuse { help: release_help(), why: want.clone() } }
@@ -85,17 +113,18 @@ test "line: help and refusals have their streams and status, and start nothing" 
     provide { std.sys.Host, std.os.Libc } {
         assert told_by("release --help", false)? == (0, release_help(), "", 0)
         assert told_by("relase", true)? == (2, top_help(), "\n  error: Unknown command \"relase\".\n\n", 0)
-        assert told_by("release chord --only sign", true)? == (2, release_help(), "\n  error: Option \"--only\" must be of type \"stage\", but got \"sign\". $EXPECTED\n\n", 0)
+        assert told_by("release chord --only compile", true)? == (2, release_help(), "\n  error: Option \"--only\" must be of type \"stage\", but got \"compile\". $EXPECTED\n\n", 0)
         assert told_by("release", true)? == (1, "", "release: not clear which package to release: blood run dev.main -- release <package> (chord)\n", 0)
-        for words in ["release chord", "release chord --only pack", "release chord --only notices,formula", "release chord --to build"] { assert told_by(words, false)? == (1, "", "release: a release is made on a Mac with Apple silicon\n", 0) }
+        for words in ["release chord", "release chord --only pack", "release chord --only notices,formula", "release chord --only notices --dry-run", "release chord --to build"] { assert told_by(words, false)? == (1, "", "release: a release is made on a Mac with Apple silicon\n", 0) }
         // NOTICES are made anywhere, and what goes wrong once a stage runs is one line.
-        assert told_by("release chord --only notices", false)? == (1, "", "release: blood does not say its version\n", 1)
+        assert told_by("release chord --only notices", false)? == (1, "==> notices (1 of 1)\n", "release: blood does not say its version\n", 1)
     }
 }
 
 test "line: the helps are as the page has them" {
-    assert top_help().starts_with("Usage: blood run dev.main -- <command> [args...]\n\nThe tools of") && top_help().ends_with("\nOptions:\n  -h, --help    Show this help.\n\nrelease --help has its stages and options. What follows chord's own first\nword or option goes to chord, so chord --help is chord's help.\n") && top_help().contains("\n  release [package] [options]             Build and pack a release.\n  chord [--fake] [--qa [name]] [args...]  Run chord from source.\n")
-    assert release_help().contains("\nOptions:\n  -h, --help             Show this help.\n      --skip=<stages>    Leave these stages out (comma-separated).\n") && release_help().ends_with("    blood run dev.main -- release chord --from notices --without-npm\n")
+    assert top_help().starts_with("Usage: blood run dev.main -- <command> [args...]\n\nThe tools of") && top_help().ends_with("\nOptions:\n  -h, --help    Show this help.\n\nrelease --help has its stages and options. What follows chord's own first\nword or option goes to chord, so chord --help is chord's help.\n") && top_help().contains("\n  release [package] [options]             Publish chord, or only build it.\n  chord [--fake] [--qa [name]] [args...]  Run chord from source.\n")
+    // The page has the help as it is told, set in a block of its own.
+    provide { std.sys.Host } { assert std.sys.Fs.read_text("docs/design/CHD-862.md")?.contains("```text\n${release_help().trim_end()}\n```\n") }
 }
 
 /// A disk where nothing in the person's folders can be looked at.

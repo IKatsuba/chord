@@ -1,0 +1,257 @@
+/// Releases from their first line to the last, over a copy of the tree in a real clone beside its origin. Every program but git is played.
+namespace dev
+
+/// Every program of a release does what it should, but the calls that begin as one of `changed`. What is built says the version of the tree.
+layer Whole(box: str, changed: Vec<(str, Ended)>): Answers needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys } {
+    fn to(call: Call) -> Answer {
+        let words = words_of(call)
+        for (start, ended) in changed { if words.starts_with(start) { return Answer { ended: ended.clone() } } }
+        let last = call.args[call.args.len() - 1].clone()
+        let version = (try version_of(in_notes("$box/chord/$VERSION_FILE"))).ok() ?? ""
+        if last == "--version" && call.program != "blood" && call.program != "tar" { return says("chord $version\n") }
+        if call.program == "/usr/bin/sandbox-exec" {
+            // npm in its box, which is above the folder that it packs into.
+            let out = (call.args.find({ arg => arg.starts_with("--pack-destination=") }) ?? "").replace("--pack-destination=", "")
+            let own = out.replace("/home/out", "")
+            if call.args.contains("config") { return Answer { ended: Ended { out: TOLD, err: looked(4, "", "").replace("/box/", "$own/") } } }
+            let parts = call.cwd.split("/")
+            return Answer { makes: [("$out/${tarball("$SCOPE/${parts[parts.len() - 1]}", version)}", parts[parts.len() - 1].clone())] }
+        }
+        let is_ours = call.program == "npm" && (call.args[0] == "publish" || call.args[0] == "view" && call.args[1].starts_with("$PACKAGE")) || words.starts_with("gh release") || call.program == "git" && call.args[0] != "remote" && call.args[0] != "config"
+        if is_ours { return provide { World(box, NO_STOP, false, 0, []) } { Answers.to(call) } }
+        if words.starts_with("xcrun notarytool submit") { return says("{\"id\": \"1-a\", \"status\": \"Accepted\"}") }
+        if words.starts_with("xcrun notarytool log") { return Answer { makes: [(last, "{\"ticketContents\": [{\"cdhash\": \"abc\"}]}")] } }
+        if words.starts_with("codesign -dvvv") { return Answer { ended: Ended { err: "CDHash=abc\n" } } }
+        if words.starts_with("gh api") { return says("true\n") }
+        if words.starts_with("tar -tzf") { return says(if last.contains("/chorded-chord-$version") { "package/package.json\npackage/LICENSE\npackage/README.md\npackage/bin/chord.js\n" } else { "package/package.json\npackage/LICENSE\npackage/NOTICES\npackage/bin/chord\n" }) }
+        if words.starts_with("blood ") && call.args[0] != "build" && call.args[0] != "--version" || call.program == "ditto" { return says("") }
+        if ["blood", "deno", "otool", "vtool", "tar", "file", "objdump"].any({ name => name == call.program }) || words.starts_with("codesign -dv ") { return provide { Mac("$box/opt", "") } { Answers.to(call) } }
+        provide { Machine(box, [], []) } { Answers.to(call) }
+    }
+}
+
+/// What this line does in the clone of `box`, with these answers changed and a person at the terminal or none.
+priv fn whole_run(box: str, words: str, changed: Vec<(str, Ended)> = [], is_there: bool = true) -> Went needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys, std.os.Libc } fails { std.Malformed } {
+    let patch = std.sys.EnvPatch.new().set("GH_REPO", "")?.set("GH_HOST", "")?.set("TMPDIR", "$box/tmp")?.set("BLOOD_JOBS", "8")?
+    provide { std.sys.Env = std.sys.Env.Overlay(patch), Whole(box, changed.clone()) } { provide { std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, At(is_there), Recorder, Known(node_sum(), npm_sum()) } {
+        let why = try {
+            match asked("release chord $words".trim().split(" ")) {
+                .Release { chosen } => release(chosen)?,
+                .Refuse { why, .. } => fail Refused { why },
+                _ => {},
+            }
+            ""
+        } catch {
+            Refused { why } => why.clone(),
+            std.sys.IoError { kind, path } => "$path: ${kind.message()}",
+        }
+        Went { why, calls: Calls.all(), out: std.sys.Stdio.Capture.stdout_text()?, err: std.sys.Stdio.Capture.stderr_text()? }
+    } }
+}
+
+/// The copy of the tree at 1.2.0, committed and on origin. Gives the commit.
+priv fn tree_in(box: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.os.Libc } fails { std.sys.IoError, std.Malformed, Refused } {
+    made_in(box)?
+    let base = cloned_in(box)?
+    signs("$box/chord")?
+    base
+}
+
+priv fn is_released(box: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { !std.sys.Fs.exists("$box/chord/.release/chord")? && !std.sys.Fs.exists("$box/chord/.git/$LOCK")? }
+
+const TO_DRAFT: str = "https://github.com/IKatsuba/chord/releases/tag/untagged-1"
+
+priv fn stage_lines(out: str) -> Vec<str> { out.lines().filter({ line => line.starts_with("==> ") }) }
+
+/// The lines of these stages, from the first of so many.
+priv fn lines_of(stages: [Stage]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..stages.len() { out.append_move(["==> ${stages[i].word()} (${i + 1} of ${stages.len()})", "==> ${stages[i].word()} done"]) }
+    out
+}
+
+test "run: a release with a bump goes from its checks to a draft, and says what is left to do" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = tree_in(box)?
+        noted("$box/npm.txt", "x/chorded-chord-1.2.0.tgz")
+        let got = whole_run(box, "--bump minor")?
+        assert got.why == "" && got.err == ""
+        let work = "$box/chord"
+        let head = git(work, "rev-parse HEAD")?
+        assert stage_lines(got.out) == lines_of(STAGES)
+        assert got.out.starts_with("chord 1.3.0: checking before anything begins\nchord 1.3.0: every check passed\ncommitted chore: chord v1.3.0 and pushed it to origin main\n==> install (1 of 10)\n==> install done\n==> quality (2 of 10)\nCI passed ${base[..9]}: blood check and the suite are left out\n==> quality done\n")
+        assert got.out.ends_with("drafted v1.3.0, with its archives: $TO_DRAFT\n==> publish done\n\nchord 1.3.0 is on npm. Its GitHub release is still a DRAFT.\nLeft for you:\n  1. Write the notes and publish the draft; until then nobody can download\n     the archives: $TO_DRAFT\n  2. After that, put build/release/chord.rb in the tap (CHD-852).\n  3. Make the website's recordings again: AGENTS.md, Website.\n1.3.0\n")
+        assert !got.out.contains("not notarised") && !got.out.contains("run formula next")
+        assert is_released(box)? && git(work, "rev-parse HEAD~1")? == base && git(work, "ls-remote origin refs/tags/v1.3.0^{}")? == "$head\trefs/tags/v1.3.0^{}"
+        // Nothing that changes anything is begun before the last of the checks.
+        let first = got.calls.find_index({ call => changes(call) && call.program != "/usr/bin/which" }) ?? 0
+        let last_check = got.calls.find_index({ call => words_of(call).starts_with("npm whoami") }) ?? 0
+        assert last_check < first && words_of(got.calls[first]).starts_with("git commit")
+        assert [words_of(call) for call in got.calls if call.program == "blood" && call.args[0] != "build" && call.args[0] != "--version"] == ["blood pkg fetch", "blood lint", "blood test --tag clock"]
+        // The formula is of the archives that were drafted.
+        assert std.sys.Fs.read_text("$work/$FORMULA")?.contains(sum_of("$work/$ARCHIVES/chord-darwin-arm64.tar.gz")?)
+
+        // The same again: npm has it.
+        let again = whole_run(box, "")?
+        assert again.why == "@chorded/chord@1.3.0 is on npm already" && is_released(box)? && !again.calls.any({ call => is_act(call) })
+    }
+}
+
+test "run: a dry run does all but what cannot be taken back, tells that in its place, and leaves nothing outside of build" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = tree_in(box)?
+        let work = "$box/chord"
+        noted("$box/npm.txt", "x/chorded-chord-1.2.0.tgz")
+        let got = whole_run(box, "--bump minor --dry-run", [("npm whoami", failing(""))], false)?
+        assert got.why == "" && got.err == ""
+        assert got.out.starts_with("chord 1.3.0, dry run: checking before anything begins\ndry run: would run npm login: npm whoami failed\nchord 1.3.0, dry run: every check passed\ndry run: would commit chore: chord v1.3.0 and push it to origin main\ndry run: the tree stays at 1.2.0, so what is built here says 1.2.0\n==> install (1 of 10)\n")
+        assert stage_lines(got.out) == lines_of(STAGES)
+        assert got.out.contains("==> notarise (6 of 10)\ndry run: would send both Mac binaries to Apple and wait for its answer\n==> notarise done\n")
+        assert got.out.ends_with("==> publish (10 of 10)\n${std.text.join(["dry run: would run npm publish --access public ${tarball_at(name, "1.3.0")}\n" for name in npm_names()], "")}dry run: would tag v1.3.0 and push the tag\ndry run: would draft the GitHub release v1.3.0 with 5 files\n==> publish done\ndry run: chord 1.3.0 is not published; only build/ has changed\n")
+        assert std.sys.Fs.exists("$work/${tarball_at(PACKAGE, "1.2.0")}")?
+        let untouched = !got.calls.any({ call => is_act(call) || words_of(call).starts_with("xcrun notarytool submit") }) && is_released(box)? && git(work, "rev-parse HEAD")? == base && git(work, "status --porcelain")? == ""
+        assert untouched && in_notes("$box/npm.txt") == "x/chorded-chord-1.2.0.tgz\n"
+
+        // Without publish it is not told of. A channel has its branch, its tag of npm and no formula.
+        assert !whole_run(box, "--dry-run --only install,notices", [], false)?.out.contains("npm publish")
+        git(work, "switch -q -c next")?
+        git(work, "push -q origin next")?
+        let next = whole_run(box, "--bump 2.0.0 --channel next --dry-run --skip build", [], false)?
+        assert next.why == "a new version needs the build stage: 2.0.0-next.0 is not core/version.blood's 1.2.0"
+        let channel = whole_run(box, "--bump 2.0.0 --channel next --dry-run", [], false)?
+        assert channel.why == "" && channel.out.contains("\ndry run: would commit chore: chord v2.0.0-next.0 and push it to origin next\n") && channel.out.contains("==> formula (9 of 10)\na pre-release has no formula\n==> formula done\n") && channel.out.contains("dry run: would run npm publish --access public build/release/tgz/chorded-chord-2.0.0-next.0.tgz --tag next\n")
+    }
+}
+
+test "run: a release that was stopped says how to go on, and goes on with what is left" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = tree_in(box)?
+        let work = "$box/chord"
+        noted("$box/npm.txt", "x/chorded-chord-1.2.0.tgz")
+        let go_on = "\nrelease: $GO_ON goes on; $ABANDON"
+        // Nothing begins where a check fails, and there is nothing to go on with.
+        let early = whole_run(box, "--bump minor", [("gh auth", failing("SECRET"))])?
+        assert early.why.starts_with("`gh auth status` failed") && !early.why.contains("goes on") && is_released(box)? && !early.calls.any({ call => is_act(call) }) && stage_lines(early.out).is_empty()
+
+        let stopped = whole_run(box, "--bump minor", [("deno run", failing("broken"))])?
+        assert stopped.why == "deno run --no-remote --no-lock -A tool/linux/box.ts cross release.main ended with 1$go_on" && !std.sys.Fs.exists("$work/.git/$LOCK")?
+        let progress = "chord 1.3.0 is in progress (done install, quality; npm 0 of 5)"
+        for (words, want) in [("--dry-run", "--dry-run is refused while $progress: $GO_ON continues it; $ABANDON"), ("--bump minor", "--bump minor is refused while $progress: $GO_ON continues it; $ABANDON"), ("--only notices,pack --without-npm", "--without-npm is refused while $progress: $GO_ON continues it; $ABANDON"), ("--only pack", "pack needs notarise's output; notarise is not done in chord 1.3.0$go_on")] { assert whole_run(box, words)?.why == want }
+
+        // A part of it, by options that would build here alone if there were no release.
+        let part = whole_run(box, "--only build,notices")?
+        assert part.why == "" && part.out.starts_with("going on with chord 1.3.0: done install, quality; npm 0 of 5\nchord 1.3.0: every check passed\n==> build (1 of 2)\n") && part.out.ends_with("==> notices done\nchord 1.3.0 is not published: $GO_ON goes on\n")
+        let rest = whole_run(box, "")?
+        assert rest.why == "" && rest.out.starts_with("going on with chord 1.3.0: done install, quality, build, notices; npm 0 of 5\n") && stage_lines(rest.out) == lines_of([.Sign, .Selftest, .Notarise, .Pack, .Formula, .Publish]) && rest.out.ends_with("\n1.3.0\n")
+        assert is_released(box)? && git(work, "rev-parse HEAD~1")? == base && in_notes("$box/npm.txt").lines().len() == 6
+
+        // One that was killed once all was out, before its state went.
+        provide { std.sys.Fs = Within(work) } {
+            let state = State { version: "1.3.0", channel: .None, branch: "main", base: base.clone(), built: base.clone(), tag: .Some(.Pushed), draft: .Some(Draft { is_made: true }) }
+            for name in npm_names() { state.npm.insert(name.clone(), .Answered) }
+            write_state(state)?
+        }
+        let local = whole_run(box, "--only install")?
+        assert local.why == "" && local.out == "==> install (1 of 1)\n==> install done\n"
+        let next = whole_run(box, "")?
+        assert next.out.starts_with("chord 1.3.0 is released\nchord 1.3.0: checking") && next.why == "@chorded/chord@1.3.0 is on npm already" && is_released(box)?
+    }
+}
+
+test "run: a release that has nothing out yet can be built again from another commit, and CI is asked about that one" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = tree_in(box)?
+        let work = "$box/chord"
+        let first = whole_run(box, "--to sign")?
+        assert first.why == "" && first.out.ends_with("chord 1.2.0 is not published: $GO_ON goes on\n") && first.out.contains("CI passed ${base[..9]}:")
+        let head = committed(work, "a.txt", "a")?
+        git(work, "push -q origin main")?
+        assert whole_run(box, "")?.why == "HEAD $head is not $base, which chord 1.2.0 is built from, and a stage before publish is left: the stages build from it$LAST"
+        let one = whole_run(box, "--from build --to build")?
+        assert one.why.starts_with("HEAD $head is not $base")
+        let again = whole_run(box, "--from install --to quality")?
+        assert again.why == "" && again.out.contains("CI passed ${head[..9]}:") && stage_lines(again.out) == lines_of([.Install, .Quality])
+        let state = provide { std.sys.Fs = Within(work) } { read_state()? }
+        assert state is .Some(its) && its.built == head && its.is_done(.Quality) && !its.is_done(.Build)
+        assert whole_run(box, "")?.why == "" && git(work, "ls-remote origin refs/tags/v1.2.0^{}")? == "$head\trefs/tags/v1.2.0^{}"
+    }
+}
+
+test "run: a local run needs nothing, asks CI only about a tree that is a commit's, and NOTICES never look at a state" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = tree_in(box)?
+        let work = "$box/chord"
+        let (ci, lint, suite, clock) = ("gh api --hostname github.com repos/IKatsuba/chord/commits/$base/check-runs?check_name=check&per_page=100 --jq $PASSED", "blood lint", ["blood check", "blood test --skip-tag clock"], "blood test --tag clock")
+        let here = "blood check and the suite run here"
+        for (ended, want) in [
+            (Ended { out: "true\n" }, "CI passed ${base[..9]}: blood check and the suite are left out"),
+            (Ended { out: "false\n" }, "CI has not passed ${base[..9]}: $here"),
+            (Ended { out: "true" }, "gh does not say whether CI passed ${base[..9]}: $here"),
+            (failing("SECRET"), "gh does not say whether CI passed ${base[..9]}: $here"),
+        ] {
+            let got = whole_run(box, "--only quality", [("gh api", ended.clone())], false)?
+            assert got.why == "" && got.out == "==> quality (1 of 1)\n$want\n==> quality done\n"
+            let lines: Vec<str> = [ci.clone(), lint.clone()]
+            if ended.out != "true\n" { for each in suite { lines.push(each.clone()) } }
+            lines.push(clock.clone())
+            assert [words_of(call) for call in got.calls if call.program != "git"] == lines
+            let last = got.calls[got.calls.len() - 1]
+            assert last.way == Way.Shown && (last.env ?? []).filter({ each => each.starts_with("BLOOD_JOBS=") }) == ["BLOOD_JOBS=1"]
+        }
+        let failed = whole_run(box, "--only quality", [("blood lint", failing(""))])?
+        assert failed.why == "blood lint ended with 1" && !failed.out.contains("done") && words_of(failed.calls[failed.calls.len() - 1]) == lint
+        std.sys.write_text("$work/stray", "x")?
+        let dirty = whole_run(box, "--only quality")?
+        assert dirty.why == "" && dirty.out.contains("\nthe tree is not clean: $here\n") && !dirty.calls.any({ call => call.program == "gh" })
+
+        // Another release holds the lock, and its state is no state.
+        std.sys.write_text("$work/.git/$LOCK", "1\n")?
+        std.sys.Fs.make_dir_all("$work/.release/chord")?
+        std.sys.write_text("$work/.release/chord/state.json", "{")?
+        let notices = whole_run(box, "--only notices", [], false)?
+        assert notices.why == "" && notices.out == "==> notices (1 of 1)\nbuild/release/NOTICES\n==> notices done\n" && !notices.calls.any({ call => call.program != "blood" })
+        assert whole_run(box, "--only notices,formula")?.why == "$STATE_FILE is not JSON$LAST"
+        assert whole_run(box, "--dry-run")?.why.starts_with("another release runs in this checkout (pid 1)") && std.sys.Fs.exists("$work/.git/$LOCK")?
+    }
+}
+
+test "run: a stage that would lack another's work is refused before anything begins" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        cloned_in(box)?
+        for (words, want) in [
+            ("--skip sign", "notarise needs sign's output; sign is not done in chord 1.2.0"),
+            ("--skip notarise", "pack needs notarise's output; notarise is not done in chord 1.2.0"),
+            ("--skip pack", "publish needs pack's output; pack is not done in chord 1.2.0"),
+            ("--only publish", "publish needs pack's output; pack is not done in chord 1.2.0"),
+            ("--skip pack --dry-run", "publish needs pack's output; pack is not done in chord 1.2.0"),
+            ("--bump minor --skip build", "a new version needs the build stage: 1.3.0 is not core/version.blood's 1.2.0"),
+        ] {
+            let got = whole_run(box, words)?
+            assert got.why == want && got.out == "" && is_released(box)? && [words_of(call) for call in got.calls] == ["git rev-parse --git-common-dir"]
+        }
+    }
+}

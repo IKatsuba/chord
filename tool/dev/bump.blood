@@ -3,15 +3,16 @@ namespace dev
 
 fn version_words(version: str) -> str { "chore: chord v$version" }
 
-/// Brings the version commit of a release that has one to origin, wherever an earlier run was stopped. A new release has it pending, on its base.
-fn version_out(mut state: State) needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+/// Makes the version commit of a release that has one, wherever an earlier run was stopped, and brings it to origin if this run `is_publishing`. A new release
+/// has it pending, on its base.
+fn version_out(mut state: State, is_publishing: bool) needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let found = commit_found(state)?
     if found is .AtBase { commit_version(mut state)? }
     if found is .Made { .. } {
         state = settled(state, found)
         write_state(state)?
     }
-    push_version(mut state)?
+    if is_publishing { push_version(mut state)? }
 }
 
 /// Commits the version on the base of `state`, which has its bytes recorded before git is started: a run that was killed knows its commit by them.

@@ -82,7 +82,7 @@ priv fn goes(box: str, fate: Fate = Fate {}) -> Went needs { std.sys.Fs, std.sys
     provide { World(box, fate.stop_at, fate.is_done, fate.late, fate.changed.clone()) } { provide { std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, At(fate.is_there), Recorder } {
         let why = try {
             let state = read_state()? ?? new_state("$box/chord")?
-            version_out(mut state)?
+            version_out(mut state, true)?
             publish(mut state)?
             ""
         } catch { Refused { why } => why.clone(), _ => ? }
@@ -368,7 +368,7 @@ layer Meddling(file: str, start: str, has: str): Answers needs { std.sys.Fs } {
 }
 
 /// Why publishing ends, with the first `answered` packages out, while somebody writes over `file`, and the calls it made.
-priv fn meddled(box: str, file: str, start: str, has: str, answered: u64, first: Option<Npm>) -> Went needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys } fails { std.Malformed, std.sys.IoError } {
+priv fn meddled(box: str, file: str, start: str, has: str, answered: u64, first: Option<Npm>) -> Went needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys } fails { std.sys.IoError } {
     provide { Meddling("$box/chord/$file", start.clone(), has.clone()) } { provide { std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, At(true), Recorder } {
         let why = try {
             let state = new_state("$box/chord")?

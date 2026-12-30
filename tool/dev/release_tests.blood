@@ -12,6 +12,7 @@ layer Within(root: str): std.sys.Fs needs { std.sys.Fs } {
     fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { std.sys.Fs.open(whole(root, path), how)? }
     fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { std.sys.Fs.write(whole(root, path), bytes)? }
     fn make_dir_all(path: str) fails { std.sys.IoError } { std.sys.Fs.make_dir_all(whole(root, path))? }
+    fn copy_file_with(from: str, to: str, opts: std.sys.CopyOptions) -> u64 fails { std.sys.IoError } { std.sys.Fs.copy_file_with(whole(root, from), whole(root, to), opts)? }
     fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } { std.sys.Fs.open_mode_os(whole_os(root, path), how, mode)? }
     fn rename_os(r#from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { std.sys.Fs.rename_os(whole_os(root, r#from), whole_os(root, to))? }
     fn remove_os(path: std.path.OsPath) fails { std.sys.IoError } { std.sys.Fs.remove_os(whole_os(root, path))? }
@@ -80,7 +81,7 @@ priv fn run_in(box: str, stages: [Stage], has_npm: bool, broken: str) -> Run nee
     let patch = std.sys.EnvPatch.new().set("BLOOD_CPU", "native")?.set("DENO_NO_UPDATE_CHECK", "0")?.set("TMPDIR", "$box/tmp")?
     provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Mac("$box/opt", broken), Recorder, Reviewed.Live } {
         let why = try {
-            release(stages, has_npm)?
+            release(Selection { stages: [stage for stage in stages], is_named: true, has_npm })?
             ""
         } catch {
             Refused { why } => why.clone(),
@@ -133,7 +134,7 @@ test "release: every stage starts its programs in order, and leaves the archives
         for name in ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"] { want.push("tar -xzf build/release/archives/chord-$name.tar.gz -C build/release/unpacked chord") }
         assert got.lines() == want
         let version = version_of(text_of("core/version.blood")?)?
-        assert got.out == "build/release/darwin-arm64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 30 bytes\nbuild/release/darwin-x64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 29 bytes\nbuild/release/linux-x64/chord: for glibc 2.17 and later, 15 bytes\nbuild/release/linux-arm64/chord: for glibc 2.17 and later, 15 bytes\nbuild/release/NOTICES\npacked build/release/archives and build/release/npm\n${LOCAL}build/release/chord.rb\n"
+        assert got.out == "==> build (1 of 4)\nbuild/release/darwin-arm64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 30 bytes\nbuild/release/darwin-x64/chord: signed ad hoc as dev.katsuba.chord, for macOS 15.0 and later, 29 bytes\nbuild/release/linux-x64/chord: for glibc 2.17 and later, 15 bytes\nbuild/release/linux-arm64/chord: for glibc 2.17 and later, 15 bytes\n==> build done\n==> notices (2 of 4)\nbuild/release/NOTICES\n==> notices done\n==> pack (3 of 4)\npacked build/release/archives and build/release/npm\n${LOCAL}==> pack done\n==> formula (4 of 4)\nbuild/release/chord.rb\n==> formula done\n"
 
         // Blood's defaults, with the linker in reach for an Intel Mac alone; each build has a store of its own, gone by now.
         let builds = got.calls.filter({ call => call.program == "blood" && call.args[0] == "build" })
@@ -173,7 +174,7 @@ test "release: every stage starts its programs in order, and leaves the archives
 
         // To pack alone says what comes next, and drops what is of other archives.
         std.sys.Fs.make_dir_all("$out/tgz")?
-        assert run_in(box, [.Pack], false, "")?.out == "packed build/release/archives and build/release/npm\n${LOCAL}run formula next: an earlier one is of other archives and is gone\n"
+        assert run_in(box, [.Pack], false, "")?.out == "==> pack (1 of 1)\npacked build/release/archives and build/release/npm\n${LOCAL}run formula next: an earlier one is of other archives and is gone\n==> pack done\n"
         assert !std.sys.Fs.exists("$out/tgz")? && !std.sys.Fs.exists("$out/chord.rb")?
 
         // No node is started but the reviewed one.

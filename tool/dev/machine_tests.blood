@@ -43,7 +43,7 @@ fn cloned_in(box: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.ProcS
     git(work, "init -q -b main")?
     std.sys.write_text("$work/.gitignore", "/build/\n/.release/\n")?
     let base = committed(work, VERSION_FILE, version_file("1.2.0"))?
-    git(work, "remote add origin $box/origin.git")?
+    git(work, "remote add origin ../origin.git")?
     git(work, "push -q origin main")?
     for file in ["bin/ld64.lld", "npm/bin/node", "npm/bin/npm", "npm/bin/npm-cli.js"] {
         std.sys.Fs.make_dir_all(above("$box/opt/$file"))?

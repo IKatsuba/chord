@@ -1,7 +1,7 @@
 /// Blood mode: its command, its colours, its word a turn, its drop and the flood that brings it on.
 namespace chord.ui
 
-priv const SKILLED: str = "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"a-blood-type\",\"description\":\"\"},{\"name\":\"blood\",\"description\":\"Give\"}]}"
+priv const SKILLED: str = "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"compact\",\"description\":\"\"},{\"name\":\"blood\",\"description\":\"Give\"}]}"
 
 priv fn blooded(cols: u64 = 120, rows: u64 = 40) -> Hand {
     let h = hand(cols, rows)
@@ -53,6 +53,24 @@ test "blood: a skill called blood stays within reach by its name, and without on
     let without = blooded()
     without.reads("/blood\r")
     assert without.prompts().is_empty() && without.w.is_blood
+}
+
+test "blood: any other name typed in full leaves the light where it was, as it comes too" {
+    let one = "{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"e\",\"description\":\"\"}]}"
+    for is_late in [false, true] {
+        let h = blooded()
+        if !is_late { h.tells(one) }
+        h.reads("/e")
+        if is_late { h.tells(one) }
+        assert h.w.lit().map({ move i => i.name.clone() }) == .Some("clear")
+    }
+    // A light that was moved stays when the agent names its commands again.
+    let h = blooded()
+    h.tells(SKILLED)
+    h.reads("/blood")
+    while h.w.lit().map({ move i => i.name.clone() }) != .Some("blood-mode") { h.reads("\u{1b}[B") }
+    h.tells(SKILLED.replace("Give", "Take"))
+    assert h.w.lit().map({ move i => i.name.clone() }) == .Some("blood-mode")
 }
 
 test "blood: a turn keeps its word and the next one has another" {

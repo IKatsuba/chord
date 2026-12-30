@@ -176,6 +176,14 @@ fn Window.blood_word(w: Window) -> str {
 
 // Turning it on and off.
 
+priv fn Window.lit_name(w: Window) -> str { if w.offers.lit() is .Some(i) { w.offered[i].name.clone() } else { "" } }
+
+/// Lights the agent's command that is typed in full where blood mode's is lit: `/blood` is a skill of that name before it is the beginning of
+/// `/blood-mode`. Over any other command it has no such right, as ever.
+fn Window.spare_blood(mut w: Window, name: str) {
+    if w.lit_name() == chord.commands.BLOOD_MODE { w.offers.light(chord.json.plain(name)) }
+}
+
 /// What the transcript says of it: a mark in the accent while it is on, and how to turn it off in dim.
 fn blood_rows(text: str, look: Look, width: u64) -> cellkit.Rows {
     let parts = text.split(ASIDE)

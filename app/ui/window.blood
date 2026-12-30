@@ -742,9 +742,11 @@ fn Window.fit_offers(mut w: Window) {
     let is_other = key != w.offers_for
     if is_other { w.is_put_away = false } else if query.is_none() || w.offered == all { return }
     w.lead = if agent.is_some() { "new" } else if team is .Some(its) { "team ${its.form}" } else { "" }
+    let had = query is .Some(name) && w.offered.any({ each => each.name == name })
     w.offered = move all
     let offers: Vec<cellkit.Offer> = [cellkit.Offer { name: chord.json.plain(each.name), about: chord.json.plain(each.about) } for each in w.offered]
     if is_other { w.offers.search(query.clone() ?? "", offers, !w.lead.is_empty()) } else { w.offers.refresh(offers) }
+    if query is .Some(name) && w.lead.is_empty() && (is_other || !had) { w.spare_blood(name) }
     w.offers_for = move key
 }
 

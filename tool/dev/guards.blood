@@ -44,8 +44,10 @@ fn has_stage(stages: [Stage], one: Stage) -> bool { stages.any({ stage => stage 
 fn tag_of(version: str) -> str { "v$version" }
 
 /// Untracked files count, as they are built from too. git does not write its index for this.
+fn dirt() -> str needs { Programs } fails { Refused } { git_said(["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"])? }
+
 fn clean_tree() needs { Programs } fails { Refused } {
-    let dirty = git_said(["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"])?
+    let dirty = dirt()?
     if !dirty.trim().is_empty() { fail Refused { why: "the tree is not clean:\n${dirty.trim_end()}" } }
 }
 
@@ -178,7 +180,7 @@ priv fn untagged(tag: str) needs { Programs } fails { Refused } {
 }
 
 /// The version commit is signed as git is set up, and not in another way.
-priv fn signing_is_on() needs { Programs } fails { Refused } { if tried(Call { program: "git", args: ["config", "--type=bool", "--get", "commit.gpgsign"] })?.out != "true\n" { fail Refused { why: "commit.gpgsign is not on in git's settings, and the version commit has to be signed" } } }
+fn signing_is_on() needs { Programs } fails { Refused } { if tried(Call { program: "git", args: ["config", "--type=bool", "--get", "commit.gpgsign"] })?.out != "true\n" { fail Refused { why: "commit.gpgsign is not on in git's settings, and the version commit has to be signed" } } }
 
 /// It names the person's accounts, so nothing of what it says is told.
 fn gh_signed_in() needs { Programs } fails { Refused } { if !tried(Call { program: "gh", args: ["auth", "status", "--hostname", "github.com"] })?.is_ok() { fail Refused { why: "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in" } } }

@@ -163,10 +163,82 @@ test "run: a release that was stopped says how to go on, and goes on with what i
             for name in npm_names() { state.npm.insert(name.clone(), .Answered) }
             write_state(state)?
         }
+        // A rehearsal of the next one leaves it as it is, however that ends.
+        let left = std.sys.Fs.read("$work/$STATE_FILE")?
+        let answers: Vec<(Vec<(str, Ended)>, str)> = [([("gh release view", failing("release not found\n"))], ""), ([("gh auth", failing(""))], "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in")]
+        for (changed, want) in answers {
+            let rehearsed = whole_run(box, "--bump minor --dry-run", changed.clone())?
+            assert rehearsed.why.starts_with(want) && rehearsed.why.is_empty() == want.is_empty() && rehearsed.out.starts_with("chord 1.3.0 is released\nchord 1.4.0, dry run: checking") && std.sys.Fs.read("$work/$STATE_FILE")? == left
+        }
         let local = whole_run(box, "--only install")?
         assert local.why == "" && local.out == "==> install (1 of 1)\n==> install done\n"
         let next = whole_run(box, "")?
         assert next.out.starts_with("chord 1.3.0 is released\nchord 1.3.0: checking") && next.why == "@chorded/chord@1.3.0 is on npm already" && is_released(box)?
+    }
+}
+
+/// The state of a run that was killed before its version commit, with what it had written of it.
+priv fn killed_before_commit(work: str, base: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    provide { std.sys.Fs = Within(work) } { write_state(State { version: "1.3.0", channel: .None, branch: "main", base: base.clone(), built: base.clone(), commit: .Some(VersionCommit { step: .Pending, sum: sha256(std.bytes.of_str(version_file("1.3.0"))) }) })? }
+    std.sys.write_text("$work/$VERSION_FILE", text)?
+}
+
+test "run: a run killed around its version commit is gone on with only from its own bytes, on its branch, and by one that publishes" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        let base = tree_in(box)?
+        let work = "$box/chord"
+        let go_on = "\nrelease: $GO_ON goes on; $ABANDON"
+        // On another branch at the same commit, with the version written or not.
+        killed_before_commit(work, base, version_file("1.2.0"))?
+        git(work, "switch -q -c side")?
+        for version in ["1.2.0", "1.3.0"] {
+            std.sys.write_text("$work/$VERSION_FILE", version_file(version))?
+            let part = whole_run(box, "--only build")?
+            assert part.why == "the version commit of chord 1.3.0 is still to be made, and only a run that publishes makes it$go_on"
+            let all = whole_run(box, "")?
+            assert all.why == "chord 1.3.0 publishes from main; HEAD is side$LAST"
+            for got in [part, all] { assert !got.calls.any({ call => is_act(call) || call.program == "blood" }) }
+            assert git(work, "rev-parse HEAD")? == base
+        }
+        git(work, "switch -q main")?
+        // Other bytes, and an edit beside them, are somebody's.
+        let written = " M $VERSION_FILE"
+        std.sys.write_text("$work/$VERSION_FILE", "${version_file("1.3.0")}\n")?
+        assert whole_run(box, "")?.why == "the tree is not clean:\n$written$LAST"
+        std.sys.write_text("$work/$VERSION_FILE", version_file("1.3.0"))?
+        std.sys.write_text("$work/stray", "x")?
+        assert whole_run(box, "")?.why == "the tree is not clean:\n$written\n?? stray$LAST"
+        std.sys.Fs.remove("$work/stray")?
+        // git would not sign it, and one that fails puts the old version back.
+        assert whole_run(box, "", [("git config", says("false\n").ended.clone())])?.why == "commit.gpgsign is not on in git's settings, and the version commit has to be signed$go_on"
+        assert git(work, "rev-parse HEAD")? == base && std.sys.Fs.read_text("$work/$VERSION_FILE")? == version_file("1.3.0")
+        assert whole_run(box, "", [("git commit", failing(""))])?.why == "git commit of $VERSION_FILE failed$go_on" && std.sys.Fs.read_text("$work/$VERSION_FILE")? == version_file("1.2.0")
+        killed_before_commit(work, base, version_file("1.3.0"))?
+        let got = whole_run(box, "--skip formula")?
+        assert got.why == "" && got.out.contains("\ncommitted chore: chord v1.3.0 and pushed it to origin main\n") && git(work, "rev-parse HEAD~1")? == base && is_released(box)?
+        assert !std.sys.Fs.exists("$work/$FORMULA")? && got.out.contains("\n  2. After that, make Homebrew's formula with\n       blood run dev.main -- release chord --only formula\n     and put build/release/chord.rb in the tap (CHD-852).\n  3. Make")
+        assert whole_run(box, "--only formula")?.why == "" && std.sys.Fs.exists("$work/$FORMULA")?
+    }
+}
+
+test "run: a rehearsal of a stable release from a pre-release makes the stable one's formula" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        tree_in(box)?
+        let work = "$box/chord"
+        committed(work, VERSION_FILE, version_file("1.3.0-next.2"))?
+        git(work, "push -q origin main")?
+        noted("$box/npm.txt", "x/chorded-chord-1.3.0-next.2.tgz")
+        let got = whole_run(box, "--bump 1.3.0 --dry-run")?
+        assert got.why == "" && got.out.contains("so what is built here says 1.3.0-next.2\n") && got.out.contains("==> formula (9 of 10)\nbuild/release/chord.rb\n")
+        assert std.sys.Fs.read_text("$work/$FORMULA")?.contains("/v1.3.0/chord-darwin-arm64.tar.gz")
     }
 }
 
@@ -189,7 +261,18 @@ test "run: a release that has nothing out yet can be built again from another co
         assert again.why == "" && again.out.contains("CI passed ${head[..9]}:") && stage_lines(again.out) == lines_of([.Install, .Quality])
         let state = provide { std.sys.Fs = Within(work) } { read_state()? }
         assert state is .Some(its) && its.built == head && its.is_done(.Quality) && !its.is_done(.Build)
-        assert whole_run(box, "")?.why == "" && git(work, "ls-remote origin refs/tags/v1.2.0^{}")? == "$head\trefs/tags/v1.2.0^{}"
+
+        // Built again once it is packed: what stands on it is made anew before it goes out.
+        assert whole_run(box, "--to formula")?.why == "" && whole_run(box, "--only build")?.why == ""
+        // Bytes that build did not leave go no further, though they came in the middle of a run.
+        let binary = "build/release/linux-x64/chord"
+        let built = std.sys.Fs.read("$work/$binary")?
+        std.sys.write_text("$work/$binary", "other")?
+        assert whole_run(box, "--only sign")?.why.starts_with("$binary is not what build left: ")
+        std.sys.Fs.write("$work/$binary", built)?
+        let last = whole_run(box, "")?
+        assert last.why == "" && last.out.starts_with("going on with chord 1.2.0: done install, quality, build; npm 0 of 5\n") && stage_lines(last.out) == lines_of([.Sign, .Selftest, .Notarise, .Notices, .Pack, .Formula, .Publish])
+        assert git(work, "ls-remote origin refs/tags/v1.2.0^{}")? == "$head\trefs/tags/v1.2.0^{}"
     }
 }
 
@@ -243,11 +326,15 @@ test "run: a stage that would lack another's work is refused before anything beg
         let box = std.sys.Fs.resolve(given)?
         cloned_in(box)?
         for (words, want) in [
+            ("--only sign", "sign needs build's output; build is not done in chord 1.2.0"),
+            ("--only sign,notarise,pack", "sign needs build's output; build is not done in chord 1.2.0"),
+            ("--skip build", "sign needs build's output; build is not done in chord 1.2.0"),
+            ("--only build,formula,sign", "formula needs pack's output; pack is not done in chord 1.2.0"),
             ("--skip sign", "notarise needs sign's output; sign is not done in chord 1.2.0"),
             ("--skip notarise", "pack needs notarise's output; notarise is not done in chord 1.2.0"),
-            ("--skip pack", "publish needs pack's output; pack is not done in chord 1.2.0"),
+            ("--skip pack,formula", "publish needs pack's output; pack is not done in chord 1.2.0"),
             ("--only publish", "publish needs pack's output; pack is not done in chord 1.2.0"),
-            ("--skip pack --dry-run", "publish needs pack's output; pack is not done in chord 1.2.0"),
+            ("--skip pack,formula --dry-run", "publish needs pack's output; pack is not done in chord 1.2.0"),
             ("--bump minor --skip build", "a new version needs the build stage: 1.3.0 is not core/version.blood's 1.2.0"),
         ] {
             let got = whole_run(box, words)?

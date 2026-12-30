@@ -120,16 +120,17 @@ priv fn lay_out(version: str) needs { std.sys.Fs, std.os.Libc } fails { Refused,
     write_json("$main_dir/package.json", main_manifest(version))?
 }
 
-/// The sha256 of what goes out, by its binary. Where there is a notarisation a Mac's is just the one that Apple has seen.
-priv fn sums_to_pack(notarised: Option<Map<str, str>>) -> Map<str, str> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+/// The sha256 of what goes out, by its binary. In a release each is just the one that is `recorded`: a Mac's that Apple has seen, and Linux's that was built.
+priv fn sums_to_pack(recorded: Option<Map<str, str>>) -> Map<str, str> needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
     let sums: Map<str, str> = Map.new()
     for target in targets() {
         let binary = target.binary()
         let now = sum_of(binary)?
-        if notarised is .Some(seen) { if target.os is .Darwin {
-            let .Some(its) = seen.get_view(binary) else { fail Refused { why: "$binary has no notarisation recorded; run notarise first" } }
-            if now != its { fail Refused { why: "$binary is not the binary notarised: its sha256 is $now, notarise recorded $its" } }
-        } }
+        if recorded is .Some(seen) {
+            let (stage, what) = if target.os is .Darwin { ("notarise", "notarisation") } else { ("build", "build") }
+            let .Some(its) = seen.get_view(binary) else { fail Refused { why: "$binary has no $what recorded; run $stage first" } }
+            if now != its { fail Refused { why: "$binary is not the binary ${if stage == "build" { "built" } else { "notarised" }}: its sha256 is $now, $stage recorded $its" } }
+        }
         sums.insert(binary, now)
     }
     sums
@@ -150,11 +151,11 @@ priv fn holds_them(version: str, has_npm: bool, sums: Map<str, str>) needs { Pro
     std.sys.Fs.remove_tree(dir)?
 }
 
-/// `notarised` is what notarise gave, or none in a local run.
-fn pack(version: str, has_npm: bool, notarised: Option<Map<str, str>>) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+/// `recorded` are the binaries of a release, or none in a local run.
+fn pack(version: str, has_npm: bool, recorded: Option<Map<str, str>>) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     needed("LICENSE")?
     for target in targets() { checked(target, target.binary())? }
-    let sums = sums_to_pack(notarised)?
+    let sums = sums_to_pack(recorded)?
     std.sys.Fs.make_dir_all(OUT)?
     write_file(NOTICES, std.bytes.of_str(collected()?), 0o644)?
     // What stands there of an earlier run is of other binaries.
@@ -167,7 +168,7 @@ fn pack(version: str, has_npm: bool, notarised: Option<Map<str, str>>) needs { P
         say("packed $TGZ")?
     }
     holds_them(version, has_npm, sums)?
-    if notarised.is_none() { say("these Mac binaries are not notarised: for this machine, not for a release")? }
+    if recorded.is_none() { say("these Mac binaries are not notarised: for this machine, not for a release")? }
 }
 
 fn write_formula(version: str) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {

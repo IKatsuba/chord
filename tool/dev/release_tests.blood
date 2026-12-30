@@ -250,7 +250,12 @@ test "release: pack takes the notarised bytes alone, and looks into all that it 
             let (arm, seen): (str, Map<str, str>) = ("build/release/darwin-arm64/chord", Map.new())
             assert packs_or_why(.Some(seen.clone()))? == "$arm has no notarisation recorded; run notarise first"
             seen.insert(arm.clone(), "0")
-            assert packs_or_why(.Some(seen))? == "$arm is not the binary notarised: its sha256 is ${sums.get_cloned(arm) ?? ""}, notarise recorded 0"
+            assert packs_or_why(.Some(seen.clone()))? == "$arm is not the binary notarised: its sha256 is ${sums.get_cloned(arm) ?? ""}, notarise recorded 0"
+            seen.insert(arm.clone(), sums.get_cloned(arm) ?? "")
+            seen.insert("build/release/darwin-x64/chord", sums.get_cloned("build/release/darwin-x64/chord") ?? "")
+            assert packs_or_why(.Some(seen.clone()))? == "build/release/linux-x64/chord has no build recorded; run build first"
+            seen.insert("build/release/linux-x64/chord", "0")
+            assert packs_or_why(.Some(seen))?.starts_with("build/release/linux-x64/chord is not the binary built: ")
             provide { Mac("", ""), Recorder } {
                 holds_them("1.2.0", true, sums)?
                 let calls = [words_of(call) for call in Calls.all()]

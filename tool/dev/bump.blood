@@ -3,11 +3,11 @@ namespace dev
 
 fn version_words(version: str) -> str { "chore: chord v$version" }
 
-/// Makes the version commit of a release that has one, wherever an earlier run was stopped, and brings it to origin if this run `is_publishing`. A new release
-/// has it pending, on its base.
+/// Makes the version commit of a release that has one, wherever an earlier run was stopped, and brings it to origin. A new release has it pending, on its base.
+/// A run that is not `is_publishing` only takes note of one that is made.
 fn version_out(mut state: State, is_publishing: bool) needs { Programs, std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError } {
     let found = commit_found(state)?
-    if found is .AtBase { commit_version(mut state)? }
+    if found is .AtBase && is_publishing { commit_version(mut state)? }
     if found is .Made { .. } {
         state = settled(state, found)
         write_state(state)?
@@ -17,7 +17,8 @@ fn version_out(mut state: State, is_publishing: bool) needs { Programs, std.sys.
 
 /// Commits the version on the base of `state`, which has its bytes recorded before git is started: a run that was killed knows its commit by them.
 priv fn commit_version(mut state: State) needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
-    let before = text_of(VERSION_FILE)?
+    // Not the file's own: a run that was killed may have written the new one there.
+    let before = git_said(["show", "${state.base}:$VERSION_FILE"])?
     let after = with_version(before, state.version)?
     state.commit = .Some(VersionCommit { step: .Pending, sum: sha256(std.bytes.of_str(after)) })
     write_state(state)?

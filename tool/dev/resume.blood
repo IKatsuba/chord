@@ -35,11 +35,17 @@ priv fn version_at(commit: str) -> Option<str> needs { Programs } fails { Refuse
     (try version_of(shown.out)).ok()
 }
 
+/// Whether the tree differs from the base by the recorded version alone: the run was killed between writing it and the commit.
+priv fn is_version_written(state: State) -> bool needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let .Some(commit) = state.commit else { return false }
+    commit.step == Step.Pending && commit_at("HEAD")? == state.base && dirt()? == " M $VERSION_FILE\n" && sum_of(VERSION_FILE)? == commit.sum
+}
+
 /// The guards, for a state that is settled. `may_rebuild` is that HEAD may be another commit than the one that was built from, as all is built again.
 fn guard_resumed(state: State, left: Left, may_rebuild: bool) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let name = "chord ${state.version}"
     let built = state.built
-    try { clean_tree()? } catch { Refused { why } => fail against(why) }
+    if !is_version_written(state)? { try { clean_tree()? } catch { Refused { why } => fail against(why) } }
     let head = commit_at("HEAD")?
     if !tried(Call { program: "git", args: ["merge-base", "--is-ancestor", built.clone(), "HEAD"] })?.is_ok() { fail against("$name was built from $built, which is not in HEAD $head's history") }
     let is_pending = if state.commit is .Some(commit) { commit.step == Step.Pending } else { false }
@@ -57,6 +63,7 @@ fn guard_resumed(state: State, left: Left, may_rebuild: bool) needs { Programs, 
         if npm_names().any({ package => state.npm.get_cloned(package) is .None | .Some(.Pending) }) { terminal_there()? }
         origin_is_ours()?
         level_or_one_ahead(state, head)?
+        if is_pending { signing_is_on()? }
         own_tag(state)?
         if !state.is_drafted() { gh_signed_in()? }
     }
@@ -87,7 +94,7 @@ priv fn own_tag(state: State) needs { Programs } fails { Refused } {
 }
 
 /// What the stages left that stay done is there as they left it. A file that a later stage wrote again is as that one left it.
-priv fn outputs_hold(state: State, cleared: [Stage]) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+fn outputs_hold(state: State, cleared: [Stage]) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
     let latest: Map<str, (str, str)> = Map.new()
     for stage in STAGES {
         if has_stage(cleared, stage) { continue }

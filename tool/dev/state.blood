@@ -98,6 +98,25 @@ struct Selection { stages: Vec<Stage>, is_named: bool = false, is_dry: bool = fa
 @derive(Eq, Show)
 struct Left { cleared: Vec<Stage>, stages: Vec<Stage> }
 
+/// What each works on is what the other made.
+const NEEDS: [(Stage, Stage); 6] = [(.Sign, .Build), (.Selftest, .Build), (.Notarise, .Sign), (.Pack, .Notarise), (.Formula, .Pack), (.Publish, .Pack)]
+
+/// In a release that is made by the release itself, in this run or before: found out here, and not once all is built and the version pushed.
+fn needs_met(version: str, stages: [Stage], is_done: Stage -> bool) fails { Refused } {
+    for (stage, from) in NEEDS { if has_stage(stages, stage) && !has_stage(stages, from) && !is_done(from) { fail Refused { why: "${stage.word()} needs ${from.word()}'s output; ${from.word()} is not done in chord $version" } } }
+}
+
+/// The stages that are done and work on what these make anew, or on what such a one made. In their order, as each stands behind what it needs.
+priv fn outdated(state: State, stages: [Stage]) -> Vec<Stage> {
+    let anew: Vec<Stage> = [stage for stage in stages]
+    let out: Vec<Stage> = []
+    for stage in STAGES { if NEEDS.any({ need => need.0 == stage && anew.contains(need.1) }) {
+        if !anew.contains(stage) { anew.push(stage) }
+        if state.is_done(stage) { out.push(stage) }
+    } }
+    out
+}
+
 /// What is left of the state's release under these options.
 fn left_of(state: State, chosen: Selection) -> Left fails { Refused } {
     let now = state.described()
@@ -110,12 +129,14 @@ fn left_of(state: State, chosen: Selection) -> Left fails { Refused } {
     if first is .Some(at) {
         let from = STAGES.find_index({ stage => stage == chosen.stages[at] }) ?? 0
         for i in from..STAGES.len() { if state.is_done(STAGES[i]) { cleared.push(STAGES[i]) } }
-        // One that npm was given and has not answered for may be there all the same.
-        if !state.npm.is_empty() { fail Refused { why: "${listed_words(cleared)} cannot run again: npm has chord ${state.version}'s bytes, or may have them, and $now; $ABANDON" } }
     }
+    // One that runs for the first time makes what stands on it old as well.
+    let old = outdated(state, [stage for stage in chosen.stages if cleared.contains(stage) || !state.is_done(stage)])
+    cleared = [stage for stage in STAGES if cleared.contains(stage) || old.contains(stage)]
+    // One that npm was given and has not answered for may be there all the same.
+    if !cleared.is_empty() && !state.npm.is_empty() { fail Refused { why: "${listed_words(cleared)} cannot run again: npm has chord ${state.version}'s bytes, or may have them, and $now; $ABANDON" } }
     let stages = [stage for stage in chosen.stages if cleared.contains(stage) || !state.is_done(stage)]
-    let has_pack = stages.contains(Stage.Pack) || state.is_done(Stage.Pack) && !cleared.contains(Stage.Pack)
-    if stages.contains(Stage.Publish) && !has_pack { fail Refused { why: "publish needs pack's output; pack is not done in chord ${state.version}; $ABANDON" } }
+    needs_met(state.version, stages) { stage => state.is_done(stage) && !cleared.contains(stage) }?
     Left { cleared: move cleared, stages: move stages }
 }
 

@@ -36,7 +36,7 @@ test "state: what is left are the stages that are not done, of those that the op
     assert left_or_why(state_with([]), Selection { stages: whole.clone() }) == "|install quality build sign selftest notarise notices pack formula publish"
     assert left_or_why(state_with(to_stage(.Sign)), Selection { stages: whole.clone() }) == "|selftest notarise notices pack formula publish"
     // One left out stays not done, and one that --to leaves out too.
-    assert left_or_why(state_with([.Install]), Selection { stages: [.Install, .Build, .Pack] }) == "|build pack"
+    assert left_or_why(state_with([.Install]), Selection { stages: [.Install, .Build, .Sign] }) == "|build sign"
     assert left_or_why(state_with([.Install]), Selection { stages: to_stage(.Quality) }) == "|quality"
     let at_npm = with_npm(state_with(to_stage(.Formula)), [("@chorded/chord-darwin-arm64", .Answered), ("@chorded/chord-darwin-x64", .Pending)])
     assert left_or_why(at_npm, Selection { stages: whole.clone() }) == "|publish"
@@ -51,7 +51,11 @@ test "state: a done stage that is named runs again, and all that is done behind 
     assert left_or_why(packed, Selection { stages: from_stage(.Notarise), is_named: true }) == "notarise notices pack formula|notarise notices pack formula publish"
     // Those named that are not done yet run, and what is done behind the first done one runs again.
     assert left_or_why(state_with([.Install, .Build]), Selection { stages: from_stage(.Quality), is_named: true }) == "build|quality build sign selftest notarise notices pack formula publish"
-    assert left_or_why(state_with([.Install]), Selection { stages: from_stage(.Sign), is_named: true }) == "|sign selftest notarise notices pack formula publish"
+    // One that runs for the first time clears what works on it, and leaves the rest.
+    let hollow = state_with([.Install, .Quality, .Sign, .Selftest, .Notarise, .Notices, .Pack, .Formula])
+    for is_named in [false, true] { assert left_or_why(hollow, Selection { stages: [.Build], is_named }) == "sign selftest notarise pack formula|build" }
+    assert left_or_why(hollow, Selection { stages: to_stage(.Publish) }) == "sign selftest notarise pack formula|build sign selftest notarise pack formula publish"
+    assert left_or_why(with_npm(hollow, [(PACKAGE, .Pending)]), Selection { stages: [.Build] }).starts_with("sign, selftest, notarise, pack and formula cannot run again: npm has chord 1.2.0's bytes, or may have them")
     for how in [Npm.Pending, .Sent, .Answered] {
         let count: u64 = if how is .Answered { 1 } else { 0 }
         assert left_or_why(with_npm(packed, [(PACKAGE, how)]), Selection { stages: from_stage(.Notices), is_named: true }) == "notices, pack and formula cannot run again: npm has chord 1.2.0's bytes, or may have them, and chord 1.2.0 is in progress (done install, quality, build, sign, selftest, notarise, notices, pack, formula; npm $count of 5); rm -r .release/chord abandons it"
@@ -68,10 +72,12 @@ test "state: what does not go with a release under way is refused, with the way 
     for bump in ["1.3.0", "patch"] { assert left_or_why(state, Selection { stages: whole.clone(), bump: .Some(bump.clone()) }) == "--bump $bump is refused while $now: $on" }
     assert left_or_why(state, Selection { stages: whole.clone(), has_npm: false }) == "--without-npm is refused while $now: $on"
     assert left_or_why(state_with([]), Selection { stages: whole.clone(), channel: .Some("next") }) == "--channel next is not chord 1.2.0 is in progress (done nothing; npm 0 of 5)'s channel, none; rm -r .release/chord abandons it"
-    assert left_or_why(state_with(to_stage(.Notices)), Selection { stages: [.Publish], is_named: true }) == "publish needs pack's output; pack is not done in chord 1.2.0; rm -r .release/chord abandons it"
-    assert left_or_why(state_with(to_stage(.Notices)), Selection { stages: [.Formula, .Publish] }) == "publish needs pack's output; pack is not done in chord 1.2.0; rm -r .release/chord abandons it"
+    assert left_or_why(state_with(to_stage(.Notices)), Selection { stages: [.Publish], is_named: true }) == "publish needs pack's output; pack is not done in chord 1.2.0"
+    assert left_or_why(state_with(to_stage(.Notices)), Selection { stages: [.Formula, .Publish] }) == "formula needs pack's output; pack is not done in chord 1.2.0"
+    assert left_or_why(state, Selection { stages: from_stage(.Sign), is_named: true }) == "sign needs build's output; build is not done in chord 1.2.0"
+    assert left_or_why(state_with(to_stage(.Pack)), Selection { stages: [.Build, .Notarise], is_named: true }) == "notarise needs sign's output; sign is not done in chord 1.2.0"
     // Cleared and not run again: what is there is of other notices.
-    assert left_or_why(state_with(to_stage(.Pack)), Selection { stages: [.Notices, .Publish], is_named: true }) == "publish needs pack's output; pack is not done in chord 1.2.0; rm -r .release/chord abandons it"
+    assert left_or_why(state_with(to_stage(.Pack)), Selection { stages: [.Notices, .Publish], is_named: true }) == "publish needs pack's output; pack is not done in chord 1.2.0"
 }
 
 test "state: it is finished once npm answers for all, the tag is on origin and the draft made" {

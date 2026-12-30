@@ -41,7 +41,7 @@ fn is_kept(name: str) -> bool { name == "BLOOD_PKG_CACHE" || name == "BLOOD_CACH
 /// The folder of the linker that Blood needs for an Intel Mac.
 fn linker() -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
     let dir = "${said("brew", ["--prefix", "lld@21"])?.trim()}/bin"
-    if !std.sys.Fs.exists("$dir/ld64.lld")? { fail Refused { why: "$dir/ld64.lld is missing: brew install lld@21" } }
+    if !std.sys.Fs.exists("$dir/ld64.lld")? { fail Refused { why: "ld64.lld is missing: brew install lld@21" } }
     dir
 }
 

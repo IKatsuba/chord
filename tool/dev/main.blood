@@ -26,8 +26,15 @@ fn did(words: Vec<str>, is_mac: bool) -> u8 needs { Programs, Owners, std.sys.En
         0
     } catch {
         Refused { why } => told("release", why),
-        std.sys.IoError { kind, path } => told("release", "$path: ${kind.message()}"),
+        std.sys.IoError { kind, path } => told("release", "${told_path(path)}: ${kind.message()}"),
     }
+}
+
+/// A whole path can name the person's folders, and only its last part is told; one in the tree is told as it is.
+fn told_path(path: str) -> str {
+    if !path.starts_with("/") { return path.clone() }
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
 }
 
 /// One line on stderr, and the status of what goes no further.

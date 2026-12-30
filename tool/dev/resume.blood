@@ -14,9 +14,9 @@ fn commit_found(state: State) -> Found needs { Programs } fails { Refused } {
     if commit.step != Step.Pending { return .Settled }
     let head = commit_at("HEAD")?
     if head == state.base { return .AtBase }
-    let parent = tried(Call { program: "git", args: ["rev-parse", "-q", "--verify", "HEAD~1^{commit}"] })?
-    if parent.is_ok() && parent.out.trim() == state.base && said("git", ["diff", "--name-only", "--no-renames", state.base.clone(), head.clone()])? == "$VERSION_FILE\n" {
-        if sha256(std.bytes.of_str(said("git", ["show", "$head:$VERSION_FILE"])?)) == commit.sum { return .Made { sha: head } }
+    // Itself and its parents: a merge would bring along what nobody recorded.
+    if git_said(["rev-list", "--parents", "--max-count=1", head.clone()])? == "$head ${state.base}\n" && git_said(["diff", "--name-only", "--no-renames", state.base.clone(), head.clone()])? == "$VERSION_FILE\n" {
+        if sha256(std.bytes.of_str(git_said(["show", "$head:$VERSION_FILE"])?)) == commit.sum { return .Made { sha: head } }
     }
     fail against("the version commit of chord ${state.version} was left pending on ${state.base}, and HEAD $head is neither that commit nor it plus exactly the file the release recorded")
 }

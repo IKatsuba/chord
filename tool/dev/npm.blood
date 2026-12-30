@@ -120,16 +120,16 @@ pub fn fill_box(box: str) needs { Programs, Reviewed, std.sys.Fs, std.os.Libc } 
     let node = which("node")?
     copy_as(node, "$box/app/node/bin/node", 0o755)?
     let sum = sum_of("$box/app/node/bin/node")?
-    if sum != Reviewed.node() { fail Refused { why: "$node is not the node that was reviewed: $sum" } }
+    if sum != Reviewed.node() { fail Refused { why: "the node on PATH is not the one that was reviewed: $sum" } }
 }
 
 /// Fills it with a copy of the reviewed npm too.
 priv fn fill_npm(box: str) needs { Programs, Reviewed, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
     let npm = above(above(which("npm")?))
-    if !std.sys.Fs.exists("$npm/bin/npm-cli.js")? { fail Refused { why: "$npm is no folder of npm" } }
+    if !std.sys.Fs.exists("$npm/bin/npm-cli.js")? { fail Refused { why: "the npm on PATH is in no folder of npm" } }
     fill_box(box)?
     let got = copy_all(npm, "$box/app/npm")?
-    if got != Reviewed.npm() { fail Refused { why: "$npm is not the npm that was reviewed: $got" } }
+    if got != Reviewed.npm() { fail Refused { why: "the npm on PATH is not the one that was reviewed: $got" } }
 }
 
 /// Refuses early what `tarballs` would refuse once all is built.

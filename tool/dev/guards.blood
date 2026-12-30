@@ -43,7 +43,7 @@ fn tag_of(version: str) -> str { "v$version" }
 
 /// Untracked files count, as they are built from too. git does not write its index for this.
 fn clean_tree() needs { Programs } fails { Refused } {
-    let dirty = said("git", ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"])?
+    let dirty = git_said(["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"])?
     if !dirty.trim().is_empty() { fail Refused { why: "the tree is not clean:\n${dirty.trim_end()}" } }
 }
 
@@ -62,9 +62,8 @@ fn is_published(package: str, version: str) -> bool needs { Programs } fails { R
 /// A release that was stopped is finished and not passed over; one whose state is lost is finished by hand, and not guessed at.
 priv fn free_on_npm(plan: Plan) needs { Programs } fails { Refused } {
     if plan.version != plan.current && !is_published(PACKAGE, plan.current)? { fail Refused { why: "$PACKAGE@${plan.current} is not published yet; $GO_ON without --bump finishes it" } }
-    let names = npm_names()
-    names.reverse()
-    for name in names { if is_published(name, plan.version)? { fail Refused { why: "$name@${plan.version} is on npm already" } } }
+    if is_published(PACKAGE, plan.version)? { fail Refused { why: "$PACKAGE@${plan.version} is on npm already" } }
+    for name in npm_names() { if name != PACKAGE && is_published(name, plan.version)? { fail Refused { why: "$name@${plan.version} is on npm already" } } }
 }
 
 /// Every agent that chord starts by npx or uvx can be had at the version it is pinned at.
@@ -109,7 +108,7 @@ fn origin_is_ours() needs { Programs, std.sys.Env } fails { Refused } {
     if !host.is_empty() && host != "github.com" { fail Refused { why: "GH_HOST is another host; a release drafts on github.com alone" } }
     let asked: Vec<(str, Vec<str>)> = [("origin", ["remote", "get-url", "origin"]), ("origin's push", ["remote", "get-url", "--push", "--all", "origin"])]
     for (what, args) in asked {
-        for url in said("git", args)?.trim().split("\n") { if !is_our_repository(url) { fail Refused { why: "a release that publishes tags origin and drafts its GitHub release there, and chord is released from $REPOSITORY; $what is another: see git remote -v" } } }
+        for url in git_said(args)?.trim().split("\n") { if !is_our_repository(url) { fail Refused { why: "a release that publishes tags origin and drafts its GitHub release there, and chord is released from $REPOSITORY; $what is another: see git remote -v" } } }
     }
 }
 
@@ -125,7 +124,7 @@ fn is_our_repository(url: str) -> bool {
 }
 
 /// The commit of git's name for it.
-fn commit_at(name: str) -> str needs { Programs } fails { Refused } { said("git", ["rev-parse", "--verify", "$name^{commit}"])?.trim() }
+fn commit_at(name: str) -> str needs { Programs } fails { Refused } { git_said(["rev-parse", "--verify", "$name^{commit}"])?.trim() }
 
 /// The branch that is checked out, or none.
 fn branch_now() -> Option<str> needs { Programs } fails { Refused } {
@@ -135,7 +134,7 @@ fn branch_now() -> Option<str> needs { Programs } fails { Refused } {
 
 /// What origin has at this reference now, by a question that writes nothing to the clone.
 fn on_origin(reference: str) -> Option<str> needs { Programs } fails { Refused } {
-    for line in said("git", ["ls-remote", "origin", reference.clone()])?.lines() {
+    for line in git_said(["ls-remote", "origin", reference.clone()])?.lines() {
         let parts = line.split("\t")
         if parts.len() == 2 && parts[1] == reference { return .Some(parts[0].clone()) }
     }
@@ -150,19 +149,20 @@ priv fn level_with_origin(channel: Option<str>) needs { Programs } fails { Refus
     if head != origin { fail Refused { why: "$wanted is not origin/$wanted: $wanted is $head, origin/$wanted is $origin" } }
 }
 
-/// The commits that a tag is on, here and on origin.
+/// What a tag is on, here and on origin: a commit, or, of one that is on none, that other object.
 @derive(Eq, Show)
 struct TagAt { here: Option<str>, origin: Option<str> }
 
 fn tag_at(tag: str) -> TagAt needs { Programs } fails { Refused } {
     let name = "refs/tags/$tag"
-    let ended = tried(Call { program: "git", args: ["rev-parse", "-q", "--verify", "$name^{commit}"] })?
+    let ended = tried(Call { program: "git", args: ["rev-parse", "-q", "--verify", name.clone()] })?
     // Quietly and with 1 it says that there is none; anything else says nothing of the tag.
     let is_none = ended.exit is .Code { code } && code == 1
-    if !ended.is_ok() && !is_none { fail Refused { why: "git does not say whether $tag is a tag here: ${ended.err.trim()}" } }
+    if !ended.is_ok() && !is_none { fail Refused { why: "git does not say whether $tag is a tag here" } }
+    let commit = tried(Call { program: "git", args: ["rev-parse", "-q", "--verify", "$name^{commit}"] })?
     // One with a message is an object of its own, and its commit is behind it.
     let origin = on_origin("$name^{}")?
-    TagAt { here: if is_none { .None } else { .Some(ended.out.trim()) }, origin: if origin.is_some() { origin } else { on_origin(name)? } }
+    TagAt { here: if is_none { .None } else { .Some((if commit.is_ok() { commit.out } else { ended.out }).trim()) }, origin: if origin.is_some() { origin } else { on_origin(name)? } }
 }
 
 priv fn untagged(tag: str) needs { Programs } fails { Refused } {

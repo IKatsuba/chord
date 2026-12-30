@@ -49,6 +49,16 @@ test "resume: a version commit that was begun is its own only on its base and wi
         std.sys.write_text("$work/b.txt", "b")?
         let both = committed(work, VERSION_FILE, version_file("1.3.0"))?
         assert found_or_why(work, state) == not_its_own(base, both)
+        // A merge whose tree is the very one, with another history behind it.
+        git(work, "reset -q --hard $base")?
+        git(work, "switch -q -c side")?
+        let side = committed(work, "c.txt", "c")?
+        git(work, "switch -q main")?
+        std.sys.write_text("$work/$VERSION_FILE", version_file("1.3.0"))?
+        git(work, "add -A")?
+        let merge = git(work, "commit-tree -p $base -p $side -m merge ${git(work, "write-tree")?}")?
+        git(work, "reset -q --hard $merge")?
+        assert found_or_why(work, state) == not_its_own(base, merge)
         // One that has no commit before it.
         git(work, "checkout -q --orphan alone")?
         let first = committed(work, VERSION_FILE, version_file("1.3.0"))?
@@ -123,6 +133,11 @@ test "resume: what the state does not record is refused, and nothing is changed 
         git(work, "tag -d v1.3.0")?
         assert judged(box, .GoesOn { state: tagged.clone(), left: last.clone(), may_rebuild: false }, [])?.why == elsewhere
         git(work, "push -q origin :refs/tags/v1.3.0")?
+        git(work, "tag v1.3.0 HEAD^{tree}")?
+        let tree = git(work, "rev-parse HEAD^{tree}")?
+        assert judged(box, .GoesOn { state: state.clone(), left: last.clone(), may_rebuild: false }, [])?.why == "v1.3.0 is a tag already, which this release did not make$LAST"
+        assert judged(box, .GoesOn { state: tagged.clone(), left: last.clone(), may_rebuild: false }, [])?.why == "v1.3.0 is on $tree, not on $sha, which chord 1.3.0 is built from$LAST"
+        git(work, "tag -d v1.3.0")?
 
         // HEAD went on: publishing alone goes on from what was built, a stage before it does not, unless all is built again.
         let head = committed(work, "a.txt", "a")?

@@ -97,3 +97,19 @@ test "line: the helps are as the page has them" {
     assert top_help().starts_with("Usage: blood run dev.main -- <command> [args...]\n\nThe tools of") && top_help().ends_with("\nOptions:\n  -h, --help    Show this help.\n\nrelease --help has its stages and options. What follows chord's own first\nword or option goes to chord, so chord --help is chord's help.\n") && top_help().contains("\n  release [package] [options]             Build and pack a release.\n  chord [--fake] [--qa [name]] [args...]  Run chord from source.\n")
     assert release_help().contains("\nOptions:\n  -h, --help             Show this help.\n      --skip=<stages>    Leave these stages out (comma-separated).\n") && release_help().ends_with("    blood run dev.main -- release chord --from notices --without-npm\n")
 }
+
+/// A disk where nothing in the person's folders can be looked at.
+layer Closed: std.sys.Fs needs { std.sys.Fs } {
+    fn exists(_path: str) -> bool fails { std.sys.IoError } { fail std.sys.io(.Denied, "/Users/SECRET/packages/file") }
+    fn list(_dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } { fail std.sys.io(.Denied, "/Users/SECRET/packages/file") }
+    fn read(_path: str) -> Vec<u8> fails { std.sys.IoError } { fail std.sys.io(.Denied, "/Users/SECRET/packages/file") }
+    ..
+}
+
+test "line: a file that a release cannot get at is told without the folders above it" {
+    provide { std.sys.Host, std.os.Libc } { provide { Closed, std.sys.Stdio.Capture, Saying("blood 0.0.25\n"), Recorder, Owners.Live } {
+        assert did(line("release chord --only notices"), false) == 1
+        assert std.sys.Stdio.Capture.stderr_text()? == "release: file: Permission denied\n"
+    } }
+    assert told_path("build/release/x") == "build/release/x"
+}

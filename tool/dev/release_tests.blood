@@ -171,7 +171,7 @@ test "release: every stage starts its programs in order, and leaves the archives
 
         // No node is started but the reviewed one.
         let npm = run_in(box, [.Pack], true, "")?
-        assert npm.why == "$box/opt/npm/bin/node is not the node that was reviewed: ${sha256(std.bytes.of_str("npm/bin/node"))}"
+        assert npm.why == "the node on PATH is not the one that was reviewed: ${sha256(std.bytes.of_str("npm/bin/node"))}"
         let lines = npm.lines()
         assert lines.slice(lines.len() - 2, lines.len()) == ["/usr/bin/which npm", "/usr/bin/which node"] && !std.sys.Fs.exists("$out/tgz")?
     }
@@ -205,7 +205,7 @@ test "release: what fails ends it, and nothing is started or packed behind it" {
         assert run_in(box, [.Pack], false, "")?.why == "LICENSE is missing: every package and archive carries it"
         copied("LICENSE", "$box/chord/LICENSE")?
         std.sys.Fs.remove_tree("$box/opt/bin/ld64.lld")?
-        assert run_in(box, [.Build], false, "")?.why == "$box/opt/bin/ld64.lld is missing: brew install lld@21"
+        assert run_in(box, [.Build], false, "")?.why == "ld64.lld is missing: brew install lld@21"
         std.sys.write_text("$box/chord/tool/licences/new.txt", "Mine\n")?
         assert run_in(box, [.Notices, .Formula], false, "")?.why == "the licence new.txt is not in the list"
     }

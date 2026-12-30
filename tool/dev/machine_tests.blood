@@ -103,7 +103,7 @@ fn node_sum() -> str { sha256(std.bytes.of_str("npm/bin/node")) }
 /// Whether a call can change more than what is under build/.
 fn changes(call: Call) -> bool {
     let words = words_of(call)
-    let is_reading = ["git --no-optional-locks status", "git remote get-url", "git symbolic-ref --short", "git rev-parse", "git ls-remote", "git show", "git diff", "git merge-base", "npm view", "npm whoami", "curl -q", "gh auth status", "docker container inspect", "docker image inspect", "brew --prefix", "/usr/bin/which", "tar --version", "arch -x86_64 /usr/bin/true", "xcrun notarytool history", "codesign --verify", "codesign -d"].any({ start => words.starts_with(start) })
+    let is_reading = ["git --no-optional-locks status", "git remote get-url", "git symbolic-ref --short", "git rev-parse", "git rev-list", "git ls-remote", "git show", "git diff", "git merge-base", "npm view", "npm whoami", "curl -q", "gh auth status", "docker container inspect", "docker image inspect", "brew --prefix", "/usr/bin/which", "tar --version", "arch -x86_64 /usr/bin/true", "xcrun notarytool history", "codesign --verify", "codesign -d"].any({ start => words.starts_with(start) })
     let is_trial = call.program == "codesign" && call.args[call.args.len() - 1] == "build/trial/true"
     !is_reading && !is_trial
 }
@@ -130,7 +130,7 @@ fn judged(box: str, asked: Guards, changed: Vec<(str, Ended)>, at: Around = Arou
             ""
         } catch {
             Refused { why } => why.clone(),
-            std.sys.IoError { kind, path } => "$path: ${kind.message()}",
+            std.sys.IoError { kind, path } => "${told_path(path)}: ${kind.message()}",
         }
         Guarded { why, calls: Calls.all(), out: std.sys.Stdio.Capture.stdout_text()? }
     }

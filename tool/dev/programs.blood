@@ -18,6 +18,8 @@ pub struct Call { pub program: str, pub args: Vec<str> = [], pub cwd: str = "", 
 @derive(Eq, Show)
 pub struct Ended { pub exit: std.sys.Exit = .Code { code: 0 }, pub out: str = "", pub err: str = "" }
 
+fn Ended.is_ok(e: Ended) -> bool { if e.exit is .Code { code } { code == 0 } else { false } }
+
 pub service Programs {
     fn run(call: Call) -> Ended fails { std.sys.IoError };
 }

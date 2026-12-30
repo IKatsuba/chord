@@ -20,7 +20,7 @@ fn did(words: Vec<str>, is_mac: bool) -> u8 needs { Programs, Owners, std.sys.En
             },
             .Release { stages, has_npm } => {
                 if !is_mac && stages.any({ stage => stage != Stage.Notices }) { return told("release", "a release is made on a Mac with Apple silicon") }
-                release(stages, has_npm)?
+                provide { Reviewed.Live } { release(stages, has_npm)? }
             },
         }
         0

@@ -2,8 +2,19 @@
 namespace dev
 
 /// The node and the npm that a person has read, and no other is started: node's sha256, and that of npm's files as `copy_all` gives it.
-const REVIEWED_NODE: str = "894ae01870116658d6b7e55b0af48100b27f2929cd42a9da3b75be23efa7197e"
-const REVIEWED_NPM: str = "630d1a00ca27e9e13e66d8b2fe7f8d0ae305fb7664469557072a4594b9599816"
+priv const REVIEWED_NODE: str = "894ae01870116658d6b7e55b0af48100b27f2929cd42a9da3b75be23efa7197e"
+priv const REVIEWED_NPM: str = "630d1a00ca27e9e13e66d8b2fe7f8d0ae305fb7664469557072a4594b9599816"
+
+/// Their sums; a test has programs of its own.
+pub service Reviewed {
+    fn node() -> str;
+    fn npm() -> str;
+}
+
+pub layer Reviewed.Live: Reviewed {
+    fn node() -> str { REVIEWED_NODE }
+    fn npm() -> str { REVIEWED_NPM }
+}
 
 const WALL: str = """
 (version 1)
@@ -102,29 +113,42 @@ priv fn copy_within(from: str, to: str, path: str, mut sums: Vec<str>) needs { s
 priv fn which(name: str) -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } { std.sys.Fs.resolve(said("/usr/bin/which", [name.clone()])?.trim())? }
 
 /// Fills `box`, an empty folder, for npm, or for another script in its place, with a copy of the reviewed node.
-pub fn fill_box(box: str) needs { Programs, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
+pub fn fill_box(box: str) needs { Programs, Reviewed, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
     std.sys.Fs.make_dir_all("$box/app/node/bin")?
     for dir in ["work", "out", "tmp", "prefix", "cache"] { std.sys.Fs.make_dir_all("$box/home/$dir")? }
     for file in ["user.npmrc", "global.npmrc"] { write_file("$box/home/$file", [], 0o644)? }
     let node = which("node")?
     copy_as(node, "$box/app/node/bin/node", 0o755)?
     let sum = sum_of("$box/app/node/bin/node")?
-    if sum != REVIEWED_NODE { fail Refused { why: "$node is not the node that was reviewed: $sum" } }
+    if sum != Reviewed.node() { fail Refused { why: "$node is not the node that was reviewed: $sum" } }
+}
+
+/// Fills it with a copy of the reviewed npm too.
+priv fn fill_npm(box: str) needs { Programs, Reviewed, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let npm = above(above(which("npm")?))
+    if !std.sys.Fs.exists("$npm/bin/npm-cli.js")? { fail Refused { why: "$npm is no folder of npm" } }
+    fill_box(box)?
+    let got = copy_all(npm, "$box/app/npm")?
+    if got != Reviewed.npm() { fail Refused { why: "$npm is not the npm that was reviewed: $got" } }
+}
+
+/// Refuses early what `tarballs` would refuse once all is built.
+fn npm_reviewed() needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let made = std.r#test.TempDir.with_prefix("chord-npm-")?
+    let given = made.path().clone()
+    defer std.r#test.TempDir.close(move made)?
+    fill_npm(given)?
 }
 
 /// `npm pack` of every folder that `lay_out` made.
-fn tarballs(version: str) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
-    let npm = above(above(which("npm")?))
-    if !std.sys.Fs.exists("$npm/bin/npm-cli.js")? { fail Refused { why: "$npm is no folder of npm" } }
+fn tarballs(version: str) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let person = std.sys.Fs.resolve(std.sys.Env.var("HOME") ?? "")?
     let made = std.r#test.TempDir.with_prefix("chord-npm-")?
     let given = made.path().clone()
     defer std.r#test.TempDir.close(move made)?
     let box = std.sys.Fs.resolve(given)?
     let own = "$box/home"
-    fill_box(box)?
-    let got = copy_all(npm, "$box/app/npm")?
-    if got != REVIEWED_NPM { fail Refused { why: "$npm is not the npm that was reviewed: $got" } }
+    fill_npm(box)?
     let names = npm_names()
     for name in names { let _ = copy_all("$NPM/${bare(name)}", "$own/work/${bare(name)}")? }
     fresh(TGZ)?

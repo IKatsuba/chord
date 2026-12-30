@@ -1,0 +1,35 @@
+/// Signing for a Mac with the team's Developer ID: hardened runtime, a time from Apple, and no entitlements. What codesign says of an identity names its
+/// holder, so it is judged here and not told.
+namespace dev
+
+const TEAM: str = "YQ8ZD2KZ3T"
+/// codesign takes the one identity whose name has this in it, so a renewed certificate is found too.
+const IDENTITY: str = "Developer ID Application: "
+
+fn sign_as_team(binary: str) needs { Programs } fails { Refused } {
+    let signed = tried(Call { program: "codesign", args: ["--force", "--sign", IDENTITY, "--options", "runtime", "--timestamp", "--identifier", IDENTIFIER, binary.clone()] })?
+    if !signed.is_ok() { fail Refused { why: "codesign failed for $binary: ${signing_fault(signed.err)}" } }
+    signed_by_team(binary)?
+}
+
+priv fn signing_fault(said: str) -> str {
+    for (mark, why) in [
+        ("no identity found", "the keychain has no Developer ID Application identity"),
+        ("ambiguous", "the keychain has more than one Developer ID Application identity"),
+        ("timestamp", "Apple's timestamp service did not answer"),
+        ("User interaction is not allowed", "the keychain is locked"),
+    ] { if said.contains(mark) { return why.clone() } }
+    "`codesign --force --sign \"$IDENTITY\"` on a file of yours says why"
+}
+
+/// Refuses a binary whose signature is not whole, not the team's, or not as Apple wants it to be notarised.
+fn signed_by_team(binary: str) needs { Programs } fails { Refused } {
+    if !tried(Call { program: "codesign", args: ["--verify", "--strict", binary.clone()] })?.is_ok() { fail Refused { why: "$binary does not verify" } }
+    let shown = ran(Call { program: "codesign", args: ["-dvv", binary.clone()] }, true)?
+    let lines = "${shown.out}\n${shown.err}".lines()
+    if !lines.contains("Identifier=$IDENTIFIER") { fail Refused { why: "$binary is not signed as $IDENTIFIER" } }
+    if !lines.contains("TeamIdentifier=$TEAM") || !lines.any({ line => line.starts_with("Authority=$IDENTITY") }) { fail Refused { why: "$binary is not signed with the Developer ID of team $TEAM" } }
+    if !lines.any({ line => line.starts_with("CodeDirectory ") && line.contains("(runtime)") }) { fail Refused { why: "$binary has no hardened runtime" } }
+    if !lines.any({ line => line.starts_with("Timestamp=") }) { fail Refused { why: "$binary has no secure timestamp" } }
+    if !ran(Call { program: "codesign", args: ["-d", "--entitlements", "-", "--xml", binary.clone()] })?.out.trim().is_empty() { fail Refused { why: "$binary carries entitlements, and chord needs none" } }
+}

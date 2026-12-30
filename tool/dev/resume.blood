@@ -1,0 +1,103 @@
+/// The guards of a release that goes on from its state. A commit or a tag that a killed run may have made or not is looked for in git once; nothing else is
+/// taken from there: what the state does not record is refused.
+namespace dev
+
+/// What became of a version commit that was begun: there is none in doubt, it was never made, or it was, and is this one.
+@derive(Eq, Show)
+enum Found { Settled, AtBase, Made { sha: str } }
+
+priv fn against(why: str) -> Refused { Refused { why: "$why; $ABANDON" } }
+
+/// The commit counts as the release's own only on the commit it began on, and with nothing in it but the very bytes that were recorded.
+fn commit_found(state: State) -> Found needs { Programs } fails { Refused } {
+    let .Some(commit) = state.commit else { return .Settled }
+    if commit.step != Step.Pending { return .Settled }
+    let head = commit_at("HEAD")?
+    if head == state.base { return .AtBase }
+    let parent = tried(Call { program: "git", args: ["rev-parse", "-q", "--verify", "HEAD~1^{commit}"] })?
+    if parent.is_ok() && parent.out.trim() == state.base && said("git", ["diff", "--name-only", "--no-renames", state.base.clone(), head.clone()])? == "$VERSION_FILE\n" {
+        if sha256(std.bytes.of_str(said("git", ["show", "$head:$VERSION_FILE"])?)) == commit.sum { return .Made { sha: head } }
+    }
+    fail against("the version commit of chord ${state.version} was left pending on ${state.base}, and HEAD $head is neither that commit nor it plus exactly the file the release recorded")
+}
+
+/// The state as the guards judge it: a commit that was found is made, and is what the stages build from.
+fn settled(state: State, found: Found) -> State {
+    let .Made { sha } = found else { return state.clone() }
+    let sum = if state.commit is .Some(commit) { commit.sum.clone() } else { "" }
+    State { commit: .Some(VersionCommit { step: .Made, sum, sha: sha.clone() }), built: sha.clone(), ..state.clone() }
+}
+
+/// core/version.blood's version at a commit, if it has one there.
+priv fn version_at(commit: str) -> Option<str> needs { Programs } fails { Refused } {
+    let shown = tried(Call { program: "git", args: ["show", "$commit:$VERSION_FILE"] })?
+    if !shown.is_ok() { return .None }
+    (try version_of(shown.out)).ok()
+}
+
+/// The guards, for a state that is settled. `may_rebuild` is that HEAD may be another commit than the one that was built from, as all is built again.
+fn guard_resumed(state: State, left: Left, may_rebuild: bool) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let name = "chord ${state.version}"
+    let built = state.built
+    try { clean_tree()? } catch { Refused { why } => fail against(why) }
+    let head = commit_at("HEAD")?
+    if !tried(Call { program: "git", args: ["merge-base", "--is-ancestor", built.clone(), "HEAD"] })?.is_ok() { fail against("$name was built from $built, which is not in HEAD $head's history") }
+    let is_pending = if state.commit is .Some(commit) { commit.step == Step.Pending } else { false }
+    let its = version_at(built)?
+    if !is_pending && its != .Some(state.version.clone()) { fail against("$VERSION_FILE at $built is ${its ?? "without a version"}, not $name") }
+    if head != built && may_rebuild {
+        let now = version_at(head)?
+        if now != .Some(state.version.clone()) { fail against("$VERSION_FILE at HEAD $head is ${now ?? "without a version"}, not $name, so it cannot be built again from HEAD") }
+    }
+    let is_building = left.stages.any({ stage => stage != Stage.Publish })
+    if is_building && head != built && !may_rebuild { fail against("HEAD $head is not $built, which $name is built from, and a stage before publish is left: the stages build from it") }
+    outputs_hold(state, left.cleared)?
+    let is_publishing = has_stage(left.stages, .Publish)
+    if is_publishing {
+        if npm_names().any({ package => state.npm.get_cloned(package) is .None | .Some(.Pending) }) { terminal_there()? }
+        origin_is_ours()?
+        level_or_one_ahead(state, head)?
+        own_tag(state)?
+        if !state.is_drafted() { gh_signed_in()? }
+    }
+    pins_exist()?
+    ready_for(left.stages, false)?
+}
+
+/// Origin has HEAD, or, where HEAD is the version commit and it is not known to be pushed, the commit before it.
+priv fn level_or_one_ahead(state: State, head: str) needs { Programs } fails { Refused } {
+    let branch = state.branch
+    let now = branch_now()? ?? head.clone()
+    if now != branch { fail against("chord ${state.version} publishes from $branch; HEAD is $now") }
+    let origin = on_origin("refs/heads/$branch")? ?? "nothing"
+    if origin == head { return }
+    if state.commit is .Some(commit) { if commit.step == Step.Made && commit.sha == head && commit_at("$head~1")? == origin { return } }
+    fail against("$branch is not level with origin/$branch: $branch is $head, origin/$branch is $origin")
+}
+
+/// A tag of the version is the release's own, and on what was built.
+priv fn own_tag(state: State) needs { Programs } fails { Refused } {
+    let tag = tag_of(state.version)
+    let at = tag_at(tag)?
+    for found in [at.here, at.origin] {
+        let .Some(commit) = found else { continue }
+        if state.tag.is_none() { fail against("$tag is a tag already, which this release did not make") }
+        if commit != state.built { fail against("$tag is on $commit, not on ${state.built}, which chord ${state.version} is built from") }
+    }
+}
+
+/// What the stages left that stay done is there as they left it. A file that a later stage wrote again is as that one left it.
+priv fn outputs_hold(state: State, cleared: [Stage]) needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let latest: Map<str, (str, str)> = Map.new()
+    for stage in STAGES {
+        if has_stage(cleared, stage) { continue }
+        let .Some(outputs) = state.stages.get_view(stage.word()) else { continue }
+        for file in outputs.keys_view() { latest.insert(file.clone(), (stage.word(), outputs.get_cloned(file) ?? "")) }
+    }
+    for file in latest.keys_view() {
+        let (stage, sum) = latest.get_cloned(file) ?? ("", "")
+        if !std.sys.Fs.exists(file)? { fail against("$file, which $stage left, is gone; run $stage again with --from $stage") }
+        let now = sum_of(file)?
+        if now != sum { fail against("$file is not what $stage left: its sha256 is $now, the state recorded $sum; run $stage again with --from $stage") }
+    }
+}

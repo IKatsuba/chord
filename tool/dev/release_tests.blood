@@ -73,7 +73,7 @@ fn Run.lines(r: Run) -> Vec<str> { r.calls.map({ call => line_of(call) }) }
 /// Runs these stages in the tree at `box`/chord, where BLOOD_CPU is set.
 priv fn run_in(box: str, stages: [Stage], has_npm: bool, broken: str) -> Run needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed } {
     let patch = std.sys.EnvPatch.new().set("BLOOD_CPU", "native")?.set("DENO_NO_UPDATE_CHECK", "0")?.set("TMPDIR", "$box/tmp")?
-    provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Mac("$box/opt", broken), Recorder } {
+    provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, Mac("$box/opt", broken), Recorder, Reviewed.Live } {
         let why = try {
             release(stages, has_npm)?
             ""

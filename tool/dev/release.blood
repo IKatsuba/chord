@@ -39,7 +39,7 @@ priv fn needed(file: str) -> str needs { std.sys.Fs } fails { Refused, std.sys.I
 fn is_kept(name: str) -> bool { name == "BLOOD_PKG_CACHE" || name == "BLOOD_CACHE_DIR" || !name.starts_with("BLOOD_") && name != "MACOSX_DEPLOYMENT_TARGET" }
 
 /// The folder of the linker that Blood needs for an Intel Mac.
-priv fn linker() -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
+fn linker() -> str needs { Programs, std.sys.Fs } fails { Refused, std.sys.IoError } {
     let dir = "${said("brew", ["--prefix", "lld@21"])?.trim()}/bin"
     if !std.sys.Fs.exists("$dir/ld64.lld")? { fail Refused { why: "$dir/ld64.lld is missing: brew install lld@21" } }
     dir
@@ -83,8 +83,10 @@ priv fn build() needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os
     }
 }
 
+fn bsdtar_there() needs { Programs } fails { Refused } { if !said("tar", ["--version"])?.starts_with("bsdtar ") { fail Refused { why: "tar is not macOS's bsdtar" } } }
+
 priv fn archives() needs { Programs, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
-    if !said("tar", ["--version"])?.starts_with("bsdtar ") { fail Refused { why: "tar is not macOS's bsdtar" } }
+    bsdtar_there()?
     fresh(ARCHIVES)?
     for target in targets() {
         let stage = "$OUT/staging/${target.name()}"
@@ -118,7 +120,7 @@ priv fn lay_out(version: str) needs { std.sys.Fs, std.os.Libc } fails { Refused,
     write_json("$main_dir/package.json", main_manifest(version))?
 }
 
-priv fn pack(version: str, has_npm: bool) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+priv fn pack(version: str, has_npm: bool) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     needed("LICENSE")?
     for target in targets() { checked(target, target.binary())? }
     std.sys.Fs.make_dir_all(OUT)?
@@ -148,7 +150,7 @@ priv fn write_formula(version: str) needs { std.sys.Fs, std.sys.Stdio, std.os.Li
 }
 
 /// Runs these stages in their order, in the tree it is run in. The first refusal ends it.
-fn release(stages: [Stage], has_npm: bool) needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+fn release(stages: [Stage], has_npm: bool) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let version = version_of(text_of("core/version.blood")?)?
     for stage in stages {
         match stage {

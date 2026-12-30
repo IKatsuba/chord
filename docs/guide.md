@@ -1197,10 +1197,10 @@ and `teamSelection.prefer.model`. Everything else stays a hand edit,
 including commands, permission modes, MCP servers and team constraints.
 A checked project value that wins over the user's is named above the box.
 
-Changes to `theme`, `bloodMode` and `editorMode` take effect at once, as
-does `offeredAgents` in `/new`'s list. Team selection preferences apply at
-the next selection, even after hand edits or changes in other windows.
-All other changes take effect at the next start.
+Saved `theme`, `bloodMode` and `editorMode` take effect at once, as does
+`offeredAgents` in `/new`'s list. Team selection preferences apply at the
+next selection; the rest at the next start. Other windows and hand edits
+take effect at the next start, except team selection preferences.
 
 When a turn ends, a permission is asked or the agent asks you to fill in a form
 or open a link, chord tells the terminal, so a window in the background can say

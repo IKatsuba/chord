@@ -434,7 +434,6 @@ Edit these tables by hand. Keep each file's format and licence.
 
 - `core/agents.blood` — ACP registry IDs, packages and pinned versions.
   Keep one `KnownAgent { name:` line per agent for `tool/live/runtimes.ts`.
-- `core/version.blood` — `--bump` sets chord's version.
 - `core/price_data.blood` — @pydantic/genai-prices 0.4.1, one line per model.
 - `core/currency_signs.blood` — copy en-US signs from ICU 78.1 (CLDR 48).
 - `cells/width.blood` — sort chord's wide and zero-width range pairs.

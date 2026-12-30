@@ -106,15 +106,20 @@ dial("dial 127.0.0.1", "127.0.0.1", ports[0]).then(() => dial("dial ::1", "::1",
 
 """
 
-/// How many have dialled since the last look. The system has taken them before they know that they are through, so none is on its way.
-priv fn dialled(server: std.os.Fd) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
-    let count: u64 = 0
-    while true {
-        let socket = std.sys.Net.accept_nonblocking(server) catch { why => if why.kind is .WouldBlock { break } else { fail why } }
-        std.sys.Net.close(move socket)?
-        count += 1
+/// How many have dialled since the last look: until there are as many, or for as long as one could still be on its way. Who dials knows that it is through
+/// before the listener has it.
+priv fn dialled(server: std.os.Fd, count: u64) -> u64 needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let came: u64 = 0
+    for _ in 0..40 {
+        while true {
+            let socket = std.sys.Net.accept_nonblocking(server) catch { why => if why.kind is .WouldBlock { break } else { fail why } }
+            std.sys.Net.close(move socket)?
+            came += 1
+        }
+        if came >= count { break }
+        std.sys.Clock.sleep(std.time.millis(25))
     }
-    count
+    came
 }
 
 /// How many datagrams came: until there are as many, or for as long as one could still be on its way.
@@ -190,11 +195,11 @@ priv fn wall_in(mut bad: u8, box: str, person: str) needs { dev.Programs, std.sy
     let bare = call.args.find_index({ arg => arg == node }) ?? fail dev.Refused { why: "npm's call does not name its node" }
     let open = probed(dev.Call { program: node.clone(), args: call.args.slice(bare + 1, call.args.len()), cwd: call.cwd.clone(), env: call.env.clone() })?
     so(mut bad, "without the wall every try comes through", open, std.text.join(["$name: ok\n" for name in TRIES], ""))
-    so(mut bad, "and is seen here", "${dialled(four)? + dialled(six)?} ${received(mailbox, 1)?} ${written(places)?}", "2 1 home app beside person")
+    so(mut bad, "and is seen here", "${dialled(four, 1)? + dialled(six, 1)?} ${received(mailbox, 1)?} ${written(places)?}", "2 1 home app beside person")
     let walled = probed(call)?
     so(mut bad, "behind npm's wall node reaches its own folder and itself, and no more", walled, std.text.join(["$name: ${if is_free(name) { "ok" } else { "EPERM" }}\n" for name in TRIES], ""))
     // One more than there may be: waits its whole time.
-    so(mut bad, "and nothing else is seen here", "${dialled(four)? + dialled(six)?} ${received(mailbox, 1)?} ${written(places)?}", "0 0 home")
+    so(mut bad, "and nothing else is seen here", "${dialled(four, 1)? + dialled(six, 1)?} ${received(mailbox, 1)?} ${written(places)?}", "0 0 home")
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.os.Libc, std.sys.ProcSys } {

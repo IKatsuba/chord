@@ -44,7 +44,7 @@ pub fn channel_of(version: str) -> Option<str> fails { BadVersion } {
 priv fn is_counter(id: str) -> bool { (std.num.parse_u64(id) catch { std.Malformed { .. } | std.Overflow { .. } => return false }) < MAX_SAFE }
 
 /// A channel is a tag of npm's and a branch, and not every word can be both.
-fn channel_fault(name: str) fails { BadVersion } {
+pub fn channel_fault(name: str) fails { BadVersion } {
     if !is_channel_shaped(name) { fail BadVersion { why: "$name is no channel name: a lower-case letter, then lower-case letters, digits and hyphens" } }
     if is_range(name) { fail BadVersion { why: "$name is no channel name: npm refuses a tag that is a version range" } }
     if name == "latest" { fail BadVersion { why: "latest is no channel name: it would publish over npm's latest" } }

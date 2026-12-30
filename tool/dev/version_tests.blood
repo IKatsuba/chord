@@ -1,0 +1,76 @@
+/// Which version a release makes, and what npm is asked for it.
+namespace dev
+
+priv fn given(word: str) -> Option<str> { if word.is_empty() { .None } else { .Some(word.clone()) } }
+
+/// What is made, or why not, with npm's latest `stable`; and whether npm was asked.
+priv fn made_of(current: str, wanted: str, channel: str, stable: str = "0.67.0") -> (str, bool) needs { std.sys.Fs } {
+    provide { Saying("$stable\n"), Recorder } {
+        let made = try { next_version(current, given(wanted), given(channel))? } catch { Refused { why } => "no: $why" }
+        let calls = Calls.all()
+        assert calls.is_empty() || calls == [Call { program: "npm", args: ["view", "@chorded/chord", "dist-tags.latest"] }]
+        (made, !calls.is_empty())
+    }
+}
+
+test "version: --bump takes a bump or a version as npm writes it" {
+    for word in ["major", "minor", "patch", "fix", "1.2.3", "0.56.0", "1.0.0-rc.1"] { assert is_version_argument(word) }
+    for word in ["v1.2.3", "=1.2.3", "1.2", "1.2.3+build", "next", "Patch", "FIX", "", " 1.2.3", "1.2.3 ", "01.2.3", "1.02.3", "^1.2.3", "*"] { assert !is_version_argument(word) }
+}
+
+test "version: a stable one is the file's, a bump of it or an exact one above it, and npm is not asked" {
+    provide { std.sys.Host } {
+        let cases = [
+            ("0.55.0", "", "0.55.0"), ("0.55.0", "major", "1.0.0"), ("0.55.0", "minor", "0.56.0"), ("0.55.0", "patch", "0.55.1"), ("0.55.0", "fix", "0.55.1"),
+            ("2.9.8", "minor", "2.10.0"), ("0.55.0", "0.55.0", "0.55.0"), ("0.55.0", "0.55.1", "0.55.1"), ("1.9.9", "1.10.0", "1.10.0"),
+            ("1.0.0-next.3", "", "1.0.0-next.3"), ("1.0.0-next.5", "1.0.0", "1.0.0"), ("1.0.0-next.5", "1.0.1", "1.0.1"),
+            ("0.55.0", "0.54.9", "no: 0.54.9 is not above core/version.blood's version 0.55.0"), ("1.10.0", "1.9.99", "no: 1.9.99 is not above core/version.blood's version 1.10.0"),
+            ("0.55.0", "next", "no: next is neither a version nor one of major, minor, patch, fix"), ("0.55.0", "v0.56.0", "no: v0.56.0 is neither a version nor one of major, minor, patch, fix"),
+            ("0.55.0", "0.56.0-rc.1", "no: 0.56.0-rc.1 has a pre-release label; --channel is the only way to name one"),
+            ("1.0.0-next.5", "patch", "no: core/version.blood's version 1.0.0-next.5 is a pre-release, so a bump would not say which release it means; name the version"),
+            ("latest", "patch", "no: core/version.blood's version latest is no version"), ("latest", "", "no: latest is no version"),
+            ("1.0.0-next", "", "no: 1.0.0-next is not a release of a channel: a pre-release is written <x.y.z>-<channel>.<n>"),
+            ("9007199254740991.0.0", "major", "no: 9007199254740992.0.0 is no version"),
+        ]
+        for (current, wanted, want) in cases { assert made_of(current, wanted, "") == (want.clone(), false) }
+    }
+}
+
+test "version: on a channel a bump counts from npm's latest, and the number from the file's" {
+    provide { std.sys.Host } {
+        let cases = [
+            ("0.67.0", "major", "next", "1.0.0-next.0"), ("0.67.0", "minor", "next", "0.68.0-next.0"), ("0.67.0", "patch", "beta", "0.67.1-beta.0"), ("0.67.0", "fix", "next", "0.67.1-next.0"),
+            ("1.0.0-next.0", "major", "next", "1.0.0-next.1"), ("1.0.0-next.9", "major", "next", "1.0.0-next.10"),
+            ("1.0.0-next.4", "minor", "next", "no: 0.68.0-next.0 is not above core/version.blood's version 1.0.0-next.4"),
+        ]
+        for (current, wanted, channel, want) in cases { assert made_of(current, wanted, channel) == (want.clone(), true) }
+        assert made_of("1.0.0-next.12", "major", "next", "1.0.0").0 == "2.0.0-next.0"
+        for latest in ["latest", "1.0.0-next.0", "", "v1.0.0"] { assert made_of("0.67.0", "major", "next", latest) == ("no: npm's latest $latest is no stable version", true) }
+    }
+}
+
+test "version: on a channel nothing but a bump asks npm, and a refusal comes before it" {
+    provide { std.sys.Host } {
+        let cases = [
+            ("0.67.0", "1.0.0", "next", "1.0.0-next.0"), ("1.0.0-next.0", "1.0.0", "next", "1.0.0-next.1"), ("1.0.0-next.4", "1.1.0", "next", "1.1.0-next.0"), ("1.0.0-beta.4", "1.0.0", "next", "1.0.0-next.0"),
+            ("1.0.0-next.3", "", "next", "1.0.0-next.3"), ("0.67.0", "", "next", "no: core/version.blood's version 0.67.0 is not on channel next; name a version or a bump"),
+            ("1.0.0-beta.3", "", "next", "no: core/version.blood's version 1.0.0-beta.3 is not on channel next; name a version or a bump"),
+            ("1.0.0-next.4", "1.0.0", "beta", "no: 1.0.0-beta.0 is not above core/version.blood's version 1.0.0-next.4"), ("1.0.0", "1.0.0", "next", "no: 1.0.0-next.0 is not above core/version.blood's version 1.0.0"),
+            ("0.67.0", "major", "latest", "no: latest is no channel name: it would publish over npm's latest"), ("0.67.0", "", "main", "no: main is no channel name: main is the stable branch"),
+            ("0.67.0", "major", "Next", "no: Next is no channel name: a lower-case letter, then lower-case letters, digits and hyphens"),
+            ("0.67.0", "1.0.0-beta.0", "beta", "no: 1.0.0-beta.0 has a pre-release label; --channel is the only way to name one"), ("0.67.0", "v2.0.0", "next", "no: v2.0.0 is neither a version nor one of major, minor, patch, fix"),
+            ("latest", "major", "next", "no: core/version.blood's version latest is no version"), ("1.0.0-next.one", "2.0.0", "next", "no: 1.0.0-next.one is not a release of a channel: a pre-release is written <x.y.z>-<channel>.<n>"),
+        ]
+        for (current, wanted, channel, want) in cases { assert made_of(current, wanted, channel) == (want.clone(), false) }
+    }
+}
+
+test "version: only the version itself changes in the file" {
+    let text = "/// Of VERSION: str = \"1.0.0\".\nnamespace chord\n\npub const VERSION: str = \"0.0.1\"\n// 0.0.1\n"
+    assert with_version(text, "1.0.0-next.0")? == text.replace("= \"0.0.1\"", "= \"1.0.0-next.0\"")
+    provide { std.sys.Host } {
+        let own = std.sys.Fs.read_text(VERSION_FILE)?
+        assert with_version(own, version_of(own)?)? == own && version_of(with_version(own, "9.9.9")?)? == "9.9.9"
+    }
+    assert (try with_version("pub const OTHER: str = \"1\"\n", "2")) is .Err(why) && why.why == "core/version.blood has no VERSION"
+}

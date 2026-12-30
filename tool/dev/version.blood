@@ -1,0 +1,71 @@
+/// The version a release makes: core/version.blood's when none is asked for, else an exact one above it or a bump of it. On a channel, a pre-release of
+/// that version, numbered from core/version.blood's. A bump there counts from npm's latest stable, as the file holds a pre-release. A version with a label
+/// is never taken: `--channel` is the only way to name one, so the label and the channel cannot disagree.
+namespace dev
+
+const VERSION_FILE: str = "core/version.blood"
+/// What `--bump` takes beside a version. The last is another name of the third.
+const BUMPS: [str; 4] = ["major", "minor", "patch", "fix"]
+
+/// Whether the word can be the value of `--bump`: a bump, or a version as npm writes it, so that `v1.2.3` and `1.2.3+build` are not taken for another.
+fn is_version_argument(word: str) -> bool { is_bump(word) || chord.versions.valid(word) == .Some(word.clone()) }
+
+priv fn is_bump(word: str) -> bool { BUMPS.any({ each => each == word }) }
+
+/// The version that a release of `wanted` makes of `current`. npm is asked only where nothing is refused before it, for a bump on a channel.
+fn next_version(current: str, wanted: Option<str>, channel: Option<str>) -> str needs { Programs } fails { Refused } {
+    let made = try { version_after(current, wanted, channel)? } catch {
+        chord.versions.BadVersion { why } => fail Refused { why: why.clone() },
+        Refused { why } => fail Refused { why: why.clone() },
+    }
+    // Also of a file that was edited by hand: a label that no channel can have ends here.
+    let _ = channel_in(made)?
+    made
+}
+
+/// The version's channel, as npm's tag and the branch are named; none for a stable one.
+fn channel_in(version: str) -> Option<str> fails { Refused } { chord.versions.channel_of(version) catch { chord.versions.BadVersion { why } => fail Refused { why: why.clone() } } }
+
+priv fn version_after(current: str, wanted: Option<str>, channel: Option<str>) -> str needs { Programs } fails { Refused, chord.versions.BadVersion } {
+    if channel is .Some(name) { chord.versions.channel_fault(name)? }
+    let .Some(word) = wanted else {
+        if channel is .Some(name) { if chord.versions.channel_of(current)? != channel { fail Refused { why: "$VERSION_FILE's version $current is not on channel $name; name a version or a bump" } } }
+        return current.clone()
+    }
+    if !is_version_argument(word) { fail Refused { why: "$word is neither a version nor one of ${std.text.join([each.clone() for each in BUMPS], ", ")}" } }
+    if word.contains("-") { fail Refused { why: "$word has a pre-release label; --channel is the only way to name one" } }
+    let was = chord.versions.parsed(current) ?? fail Refused { why: "$VERSION_FILE's version $current is no version" }
+    if channel is .Some(name) {
+        let base = if is_bump(word) { bumped(latest_stable()?, word) } else { word.clone() }
+        // The channel is known to have a number behind it that can be counted by.
+        if chord.versions.channel_of(current)? == channel && current.starts_with("$base-") { return "$base-$name.${(std.num.parse_u64(current[base.len() + name.len() + 2..]) ?? 0) + 1}" }
+        return above_it("$base-$name.0", was, current)?
+    }
+    if is_bump(word) {
+        if was.is_prerelease() { fail Refused { why: "$VERSION_FILE's version $current is a pre-release, so a bump would not say which release it means; name the version" } }
+        return bumped(was, word)
+    }
+    // Its own, so that a run after a failed one can name it.
+    if word == current { return current.clone() }
+    above_it(word, was, current)?
+}
+
+priv fn above_it(version: str, was: semver.Version, current: str) -> str fails { Refused } {
+    if chord.versions.parsed(version) is .Some(its) { if chord.versions.compare(its, was) is .Greater { return version.clone() } }
+    fail Refused { why: "$version is not above $VERSION_FILE's version $current" }
+}
+
+priv fn bumped(from: semver.Version, bump: str) -> str {
+    match bump {
+        "major" => "${from.major + 1}.0.0",
+        "minor" => "${from.major}.${from.minor + 1}.0",
+        _ => "${from.major}.${from.minor}.${from.patch + 1}",
+    }
+}
+
+/// npm's latest of the main package.
+priv fn latest_stable() -> semver.Version needs { Programs } fails { Refused } {
+    let latest = said("npm", ["view", PACKAGE, "dist-tags.latest"])?.trim()
+    if chord.versions.valid(latest) == .Some(latest.clone()) { if chord.versions.parsed(latest) is .Some(its) { if !its.is_prerelease() { return its.clone() } } }
+    fail Refused { why: "npm's latest $latest is no stable version" }
+}

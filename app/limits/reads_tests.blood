@@ -143,55 +143,49 @@ priv fn App.turns(mut a: App, link: chord.host.Link) needs { chord.limits.Source
     if !batch.is_empty() { link.handled() }
 }
 
-/// Codex as the real reader meets it, but a script of ours. It writes down who it is, and ends by itself in a few seconds whatever becomes of the test.
+/// Codex by npm as the real reader meets it, but a script of ours for a `node` of ours. It writes down who it is and whom it started, which heeds no
+/// SIGTERM, itself once more where it hangs, and all ends by itself in a few seconds whatever becomes of the test.
 const CODEX: str = """
+#!/usr/bin/env node
 [ "$$1" = --version ] && { echo codex-cli 1.2.3; exit; }
 echo $$$$ >> "$$0.pids"
+(trap '' TERM; exec /bin/sleep 8) & echo $$! >> "$$0.pids"
 while read -r line; do case $$line in
 *'"id":0'*) echo '{"id":0,"result":{}}' ;;
-*'"id":1'*) [ -e "$$0.hangs" ] && { trap '' TERM; /bin/sleep 6 & echo $$! >> "$$0.pids"; wait; exit; }; echo '{"id":1,"result":{"account":{"type":"chatgpt"}}}' ;;
+*'"id":1'*) [ -e "$$0.hangs" ] && { trap '' TERM; echo $$$$ >> "$$0.pids"; wait; exit; }; echo '{"id":1,"result":{"account":{"type":"chatgpt"}}}' ;;
 *'"id":2'*) echo '{"id":2,"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":7,"windowDurationMins":60,"resetsAt":1800000000}}}}}' ;;
 esac; done
 """
 
 @tag("clock")
-test "limits: the real reader on a stand-in of ours, its answer and its end when nobody waits any more, and on Linux its refusal" {
+test "limits: the real reader on a stand-in of ours, its answer, its time and its end when nobody waits any more" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, chord.host.Spawn, chord.host.Kernel.Live, chord.host.Living, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("chord-reader-")?
         let given = dir.path().clone()
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.sys.Fs.resolve(given)?
         chord.limits.stand_in("$root/codex", CODEX)?
-        chord.limits.stand_in("$root/node", "exit 1\n")?
+        chord.limits.stand_in("$root/node", "#!/bin/sh\nexec /bin/sh \"$$@\"\n")?
         // Nothing else is on its PATH, and its homes are empty.
         let a = App.new(chord.host.Environment.of(["PATH=$root", "HOME=$root", "CODEX_HOME=$root"]))
-        // There it is answered at once, and the thread is asked for no process.
-        if std.os.linux() {
-            chord.limits.stand_in("$root/claude", "exit 1\n")?
-            provide { chord.limits.Official } {
-                let _ = a.read_limits(.Some(["claude", "codex"]), moment(0))
-                a.turn_limits(moment(0))
-            }
-            assert a.asks() == "" && a.limits.is_empty() && a.limits.done.len() == 1
-            assert whys(a.limits.done[0].1) == "claude: ${chord.limits.REFUSED}|codex: ${chord.limits.REFUSED}"
-            return
-        }
         let link = chord.host.Link.open()
         let answers: Vec<str> = []
         let (left, took): (u64, u64) = (1, 0)
         provide { chord.limits.Official } {
             scope {
                 let t = fork { chord.host.serve(link, -1, chord.host.Limits {}) }
-                let from = std.perf.now_ns()
-                let _ = a.read_limits(.Some(["codex"]), moment(from / 1_000_000))
-                while a.limits.done.is_empty() && std.perf.now_ns() - from < 9_000_000_000 { a.turns(link) }
-                for (_, its) in a.limits.done { answers.push(its.json()) }
-                a.limits.done.clear()
-                // The next hangs, with a child, and heeds no SIGTERM; its caller takes the call back.
-                let _ = try std.sys.write_text("$root/codex.hangs", "")
+                // The first answers. Those after it hang and heed no SIGTERM: one has its time, of one the caller takes the call back.
+                for _ in 0..2 {
+                    let from = std.perf.now_ns()
+                    let _ = a.read_limits(.Some(["codex"]), moment(from / 1_000_000))
+                    while a.limits.done.is_empty() && std.perf.now_ns() - from < 9_000_000_000 { a.turns(link) }
+                    for (_, its) in a.limits.done { answers.push(its.json()) }
+                    a.limits.done.clear()
+                    let _ = try std.sys.write_text("$root/codex.hangs", "")
+                }
                 let number = a.read_limits(.Some(["codex"]), moment(std.perf.now_ns() / 1_000_000))
                 let begun = std.perf.now_ns()
-                while std.perf.now_ns() - begun < 5_000_000_000 && ((try std.sys.Fs.read_text("$root/codex.pids")).ok() ?? "").lines().len() < 3 { a.turns(link) }
+                while std.perf.now_ns() - begun < 5_000_000_000 && ((try std.sys.Fs.read_text("$root/codex.pids")).ok() ?? "").lines().len() < 8 { a.turns(link) }
                 a.drop_limits(number)
                 let dropped = std.perf.now_ns()
                 while !a.limits.running.is_empty() && std.perf.now_ns() - dropped < 5_000_000_000 { a.turns(link) }
@@ -202,12 +196,18 @@ test "limits: the real reader on a stand-in of ours, its answer and its end when
             }
         }
         chord.host.Link.close(move link)
-        assert answers.len() == 1
+        assert answers.len() == 2
         assert answers[0].ends_with("\"providers\":[{\"agent\":\"codex\",\"windows\":[{\"name\":\"codex.primary\",\"usedPercent\":7,\"windowSeconds\":3600,\"resetsAt\":\"2027-01-15T08:00:00.000Z\",\"models\":null}]}]}")
+        assert answers[1].contains("Resource acquisition exceeded its deadline.")
         // Half a second to its SIGTERM and as much to its SIGKILL.
         assert left == 0 && took >= 1000 && took < 2500 && a.limits.done.is_empty()
         let pids = std.sys.Fs.read_text("$root/codex.pids")?.lines()
-        assert pids.len() == 3
-        for pid in pids { assert (try chord.host.Kernel.kill(std.num.parse_i64(pid)?.to_i32(), 0)).is_err() }
+        assert pids.len() == 8
+        // Nothing of the three groups runs any more. What was killed may take a moment to go, and to be reaped by whoever has the orphans.
+        for pid in pids {
+            let one = std.num.parse_i64(pid)?.to_i32()
+            for _ in 0..100 { if !(chord.host.Kernel.look(one) is .Gone) { std.sys.Clock.sleep(std.time.millis(10)) } }
+            assert chord.host.Kernel.look(one) is .Gone
+        }
     }
 }

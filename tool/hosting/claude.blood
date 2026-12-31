@@ -109,13 +109,16 @@ priv fn group_in(dir: str) -> Vec<i32> needs { std.sys.Fs } {
 fn asks_claude(mut bad: u8) needs { chord.limits.Source, chord.host.Kernel, chord.host.Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.os.Libc, std.tasks.Tasks } {
     for hangs in [false, true] {
         let dir = "/tmp/chord-hosting-${std.sys.Process.pid()}"
-        let made: Option<()> = try {
+        if (try std.sys.Fs.create_dir_mode(dir, 0o700)).is_err() {
+            so(mut bad, "a folder of its own, $dir, is made", false)
+            continue
+        }
+        let linked: Option<()> = try {
             let own = if std.os.linux() { std.sys.Fs.resolve("/proc/self/exe")? } else { std.os.self_path()? }
-            std.sys.Fs.create_dir_mode(dir, 0o700)?
             std.sys.Fs.symlink(own, "$dir/claude")?
         }
-        let (said, is_gone) = if made.is_some() { reads_claude(dir, hangs) } else { ("", false) }
-        if made.is_some() { let _ = (try std.sys.Fs.remove_tree(dir)).is_ok() }
+        let (said, is_gone) = if linked.is_some() { reads_claude(dir, hangs) } else { ("", false) }
+        if (try std.sys.Fs.remove_tree(dir)).is_err() { so(mut bad, "its folder $dir is removed", false) }
         if hangs { so(mut bad, "one that hangs is ended with its group when nobody waits for it", said.is_empty() && is_gone) } else {
             so(mut bad, "a native claude is found, started and asked for its limits, and its group is gone after that", said.contains("\"name\":\"five_hour\",\"usedPercent\":5") && is_gone)
         }

@@ -1,0 +1,126 @@
+/// The provider's own program, stood in for by the probe itself: that has to be a file of the machine's own, which no script is. The real reader finds
+/// it under the name of `claude`, a link in a folder of this run, and what it starts is this program again, with the words that Claude gets.
+namespace hosting
+
+/// Set for the stand-in alone: the folder where it writes down its group, and whether it says nothing.
+const DIR: str = "HOSTING_DIR"
+const HANGS: str = "HOSTING_HANGS"
+
+/// Answers as Claude does where it was started with Claude's words; false where it was not. It has a child in its group, and both end by themselves.
+fn stands_as_claude() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, chord.host.Kernel } fails { std.os.Errno, std.sys.IoError } {
+    let args = std.os.args()
+    if args == ["--version"] {
+        std.sys.Stdio.write_out("0.0.0 (Claude Code)\n")?
+        return true
+    }
+    let .Some(dir) = std.sys.Env.var(DIR) else { return false }
+    if args != chord.limits.CLAUDE_ARGS.to_vec() { return false }
+    let child = chord.host.start(chord.host.Program { argv: ["/bin/sleep", "10"], env: [], cwd: "/" }, .Here)?
+    std.sys.write_text("$dir/group", "${std.sys.Process.pid()}\n${child.pid}\n")?
+    if std.sys.Env.var(HANGS).is_some() {
+        std.sys.Clock.sleep(std.time.millis(10_000))
+        return true
+    }
+    let came = std.bytes.Bytes.new()
+    let answered: u64 = 0
+    while std.sys.Stdio.read_in(mut came)? > 0 {
+        let lines = std.text.from_utf8_lossy(came.view_of()).split("\n")
+        // The last is not whole yet, or empty.
+        while answered + 1 < lines.len() {
+            std.sys.Stdio.write_out(answer_to(lines[answered]))?
+            answered += 1
+        }
+    }
+    true
+}
+
+priv fn answer_to(line: str) -> str {
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return "" }
+    let id = if doc.root().get("request_id") is .Some(its) { its.as_str() ?? "" } else { "" }
+    let body = if line.contains("\"get_usage\"") { "{\"rate_limits_available\":true,\"rate_limits\":{\"five_hour\":{\"utilization\":5,\"resets_at\":null}}}" } else { "{}" }
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"$id\",\"response\":$body}}\n"
+}
+
+/// The probe goes on once its thread of processes is over, where chord ends.
+layer GoesOn: chord.host.Ending {
+    fn heard(_signals: i32) -> i32 fails { std.os.Errno } { 0 }
+    fn put_back(_modes: chord.host.Termios, _keeper: i32) {}
+    fn recover(_modes: chord.host.Termios) {}
+    fn die(_signal: i32) {}
+    fn exit(_status: i32) {}
+}
+
+/// What the real reader comes to, and whether its process and the group of that are gone. One that hangs is taken back once it runs, and comes to nothing.
+fn reads_claude(dir: str, hangs: bool) -> (str, bool) needs { chord.limits.Source, chord.host.Kernel, chord.host.Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    let own: Vec<str> = ["PATH=$dir", "HOME=$dir", "CLAUDE_CONFIG_DIR=$dir", "$DIR=$dir"]
+    if hangs { own.push("$HANGS=1") }
+    let a = chord.app.App.new(chord.host.Environment.of(own))
+    let link = chord.host.Link.open()
+    let said = ""
+    scope {
+        let t = fork { chord.host.serve(link, -1, chord.host.Limits {}) }
+        let from = std.perf.now_ns()
+        let number = a.read_limits(.Some(["claude"]), moment())
+        let is_dropped = false
+        while std.perf.now_ns() - from < 12_000_000_000 {
+            a.turn_limits(moment())
+            for each in std.mem.replace(mut a.out, []) { link.ask(each.clone()) }
+            for (_, its) in a.limits.done { said = its.json() }
+            if a.limits.is_empty() { break }
+            if hangs && !is_dropped && !group_in(dir).is_empty() {
+                a.drop_limits(number)
+                is_dropped = true
+            }
+            let batch = link.next_within(.Some(20))
+            for told in batch { a.heard(told.clone(), moment()) }
+            if !batch.is_empty() { link.handled() }
+        }
+        link.ask(.Leave { why: .Quit })
+        let is_done = false
+        while !is_done {
+            for told in link.next() { if told == .Done { is_done = true } }
+            link.handled()
+        }
+        link.ask(.Flushed { has_failed: false })
+        std.tasks.Task.join_ok(move t)
+    }
+    chord.host.Link.close(move link)
+    let group = group_in(dir)
+    let is_gone = false
+    // What was killed may take a moment to go.
+    for _ in 0..100 {
+        is_gone = group.all({ pid => chord.host.Kernel.look(pid) is .Gone })
+        if is_gone { break }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    (move said, a.limits.is_empty() && group.len() == 2 && is_gone)
+}
+
+priv fn moment() -> chord.session.Now { chord.session.Now { ms: std.perf.now_ns() / 1_000_000, wall: 1_800_000_000_000 } }
+
+/// The stand-in and its child, once it runs.
+priv fn group_in(dir: str) -> Vec<i32> needs { std.sys.Fs } {
+    let out: Vec<i32> = []
+    for line in ((try std.sys.Fs.read_text("$dir/group")).ok() ?? "").lines() { out.push((std.num.parse_i64(line) catch { std.Malformed { .. } => 0, std.Overflow => 0 }).to_i32()) }
+    out
+}
+
+/// Both reads, each in a folder of its own that goes with it.
+fn asks_claude(mut bad: u8) needs { chord.limits.Source, chord.host.Kernel, chord.host.Ending, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.os.Libc, std.tasks.Tasks } {
+    for hangs in [false, true] {
+        let dir = "/tmp/chord-hosting-${std.sys.Process.pid()}"
+        if (try std.sys.Fs.create_dir_mode(dir, 0o700)).is_err() {
+            so(mut bad, "a folder of its own, $dir, is made", false)
+            continue
+        }
+        let linked: Option<()> = try {
+            let own = if std.os.linux() { std.sys.Fs.resolve("/proc/self/exe")? } else { std.os.self_path()? }
+            std.sys.Fs.symlink(own, "$dir/claude")?
+        }
+        let (said, is_gone) = if linked.is_some() { reads_claude(dir, hangs) } else { ("", false) }
+        if (try std.sys.Fs.remove_tree(dir)).is_err() { so(mut bad, "its folder $dir is removed", false) }
+        if hangs { so(mut bad, "one that hangs is ended with its group when nobody waits for it", said.is_empty() && is_gone) } else {
+            so(mut bad, "a native claude is found, started and asked for its limits, and its group is gone after that", said.contains("\"name\":\"five_hour\",\"usedPercent\":5") && is_gone)
+        }
+    }
+}

@@ -246,7 +246,8 @@ skips them. The release's `quality` stage runs them on the Mac with
 
 `blood test` has no `--target`. On Apple silicon it tests arm64 only.
 For Intel Macs check `app/host` with this probe and the live checks below.
-The probe starts only `/bin/sleep` and signals only that child.
+The probe starts `/bin/sleep` and itself as `claude` in a private
+temporary directory. It signals only the processes it starts.
 
 ```sh
 F=build/hosting-x64
@@ -421,8 +422,10 @@ blood build ending.main -o build/ending
 deno test --allow-run=/usr/bin/expect "$L/ending_tests.ts" -- build/ending
 ```
 
-`readers.ts` checks the fixture and provider readers without running either
-binary. `ending_tests.ts` checks terminal restoration after KILL.
+On both systems, `readers.ts` checks that all provider reader strings it
+looks for occur only in the shipped binary and all fixture strings only in
+the fake. It runs neither binary. `ending_tests.ts` checks terminal
+restoration after KILL.
 
 For Intel Macs replace the last three commands with these.
 
@@ -593,7 +596,7 @@ app/host/             processes, keeper, files and terminal
 app/host/gating.blood the window waits for a Linux start
 app/host/linux.blood  Linux processes, signals and gate
 app/host/numbers.blood system constants
-app/limits/           Claude and Codex limits on both Mac processors
+app/limits/           Claude and Codex limits on macOS and Linux
 app/print.blood       one prompt
 app/serving.blood     ACP server
 app/upgrading/        upgrades
@@ -617,7 +620,7 @@ tool/dev/             run chord from source and publish releases
 tool/ending/          keeper exit fixture
 tool/fake/            chord with scripted agents and fixture limits
 tool/gating/          Linux gate probe
-tool/hosting/         system calls, limits lookup and upgrade archive probe
+tool/hosting/         system calls, limits and upgrade archive probe
 tool/links/           restricted PATH for test scripts
 tool/linux/           Linux builds and test containers
 tool/live/            isolated runs, guards and captures

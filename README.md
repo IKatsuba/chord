@@ -115,9 +115,10 @@ Describe how you work and the agent proposes a team: a lead and its members,
 each on the runtime, model and mode you want. Save it once, then hand it any
 job with `/team run bugfix <job>` using its saved composition. In conversation,
 its instructions can ask the launching agent to read provider limits and select
-supported settings for that run, leaving the saved team unchanged. Limits are
-read on request on Apple silicon and Intel Macs with installed official
-Codex or native Claude Code. On Linux, limits are unavailable. See
+supported settings for that run, leaving the saved team unchanged. On macOS
+and Linux (arm64 and x64), chord reads limits on request from official
+Codex or native Claude Code. Linux checks used stand-ins only. We have
+yet to try signed-in `claude` or `codex` on Linux or test on x64 hardware. See
 [the guide](docs/guide.md#resource-facts-and-team-selection) for team selection.
 
 <img src="docs/images/proposal.png" alt="A proposed team as a table of agents, with a box asking where to save it" width="900">

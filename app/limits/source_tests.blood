@@ -6,9 +6,9 @@ pub layer Silent: Source {
     fn hear(mut reader: Reader, what: Heard, now: u64) -> Vec<Deed> { [] }
 }
 
-/// A script of our own, in a test's folder, that the machine may run.
+/// A script of our own, from its `#!` on, in a test's folder, that the machine may run.
 pub fn stand_in(path: str, script: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
-    std.sys.write_text(path, "#!/bin/sh\n$script")?
+    std.sys.write_text(path, script)?
     let fd = std.os.into_raw(move std.os.open(path, std.os.O_RDONLY, 0)?)
     defer std.os.close_quiet(move std.os.from_raw(fd))
     std.os.fchmod(fd, 0o755)?

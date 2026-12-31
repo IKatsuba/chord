@@ -134,18 +134,15 @@ test "official: a reader that fails says why, by where it was" {
     }
 }
 
-test "official: the limits are read on macOS, by either processor, and nowhere else" {
+test "official: the limits are read on macOS and Linux, on either processor, and nowhere else" {
     for arch in [std.os.CpuArch.Aarch64, std.os.CpuArch.X86_64] {
-        assert is_supported(.MacOs, .Some(arch))
-        for os in [std.os.Os.Linux, std.os.Os.Windows, std.os.Os.Wasm] { assert !is_supported(os, .Some(arch)) }
+        for os in [std.os.Os.MacOs, std.os.Os.Linux] { assert is_supported(os, .Some(arch)) }
+        for os in [std.os.Os.Windows, std.os.Os.Wasm] { assert !is_supported(os, .Some(arch)) }
     }
-    assert !is_supported(.MacOs, .None)
+    for os in [std.os.Os.MacOs, std.os.Os.Linux] { assert !is_supported(os, .None) }
 }
 
-/// What Linux is told, whatever is on its PATH.
-const REFUSED: str = "Resource collector compatibility is not verified on this platform."
-
-test "official: a provider's program is looked for on the PATH that is given and nowhere else, and on Linux not at all" {
+test "official: a provider's program is looked for on the PATH that is given and nowhere else" {
     provide { std.sys.Host, std.os.Libc } {
         let dir = std.r#test.TempDir.with_prefix("chord-found-")?
         let given = dir.path().clone()
@@ -153,16 +150,16 @@ test "official: a provider's program is looked for on the PATH that is given and
         let root = std.sys.Fs.resolve(given)?
         let env = chord.host.Environment.of(["PATH=$root"])
         assert found("codex", "/", true, env) == .Err("Custom ACP command has no verified association with the official native provider authentication.")
-        assert found("codex", "/", false, env) == .Err(if std.os.linux() { REFUSED } else { "Official native provider executable is missing from PATH." })
-        for name in ["claude", "codex"] { stand_in("$root/$name", "exit 1\n")? }
-        if std.os.linux() {
-            stand_in("$root/node", "exit 1\n")?
-            for agent in ["claude", "codex"] { assert found(agent, "/", false, env) == .Err(REFUSED) }
-            return
-        }
+        assert found("codex", "/", false, env) == .Err("Official native provider executable is missing from PATH.")
+        for name in ["claude", "codex"] { stand_in("$root/$name", "#!/bin/sh\nexit 1\n")? }
         assert found("claude", "/", false, env) == .Err("The Claude collector requires the official native executable.")
         assert found("codex", "/", false, env) == .Err("The official npm Codex launcher requires an existing Node installation.")
-        stand_in("$root/node", "exit 1\n")?
+        stand_in("$root/node", "#!/bin/sh\nexit 1\n")?
         assert found("codex", "/", false, env) == .Ok("$root/codex")
+        // A link is followed to its file, here a program of the machine's own.
+        std.sys.Fs.make_dir_all("$root/linked")?
+        std.sys.Fs.symlink("/bin/sleep", "$root/program")?
+        std.sys.Fs.symlink("../program", "$root/linked/claude")?
+        assert found("claude", "/", false, chord.host.Environment.of(["PATH=$root/linked"])) == .Ok(std.sys.Fs.resolve("/bin/sleep")?)
     }
 }

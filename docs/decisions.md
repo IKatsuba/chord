@@ -7763,3 +7763,24 @@ The owner chose the look from mockups and named the command `/blood-mode`
 - **The permission dialog** keeps its colours, and with them the green of the
   path to a subagent that asks. Diffs, warnings, errors and the agents' own
   colours stay too.
+
+## CHD-872, ship: limits are read on Linux too
+
+On 31 December 2026 the owner took Claude and Codex limits on Linux into
+0.81.0. This replaces the rule of 29 December (Q551, under CHD-698).
+
+- **What kept Linux out** was a check of the system alone, `is_supported`.
+  It now takes macOS and Linux on arm64 and x86-64. Any other system is
+  refused in the same words as before. Nothing else in the reading had to
+  change. Its deadlines, output caps and requests are the same on both.
+- **What was checked.** The real reader ran against stand-ins. For Codex
+  that is a script started by `env` and a `node` of ours, as npm installs
+  it, on arm64. The end of its whole group was seen after an answer, a
+  timeout and a cancel, with a child that ignores SIGTERM.
+- **Claude's stand-in is the probe `tool/hosting` itself**, reached by a
+  link named `claude`. The reader takes only a native program for Claude,
+  and `blood test` can build none. It ran on arm64, and on x64 under
+  Rosetta.
+- **What was not checked.** No signed-in `claude` or `codex` was started on
+  Linux, and nothing ran on a real x64 machine. README and the guide say so
+  until the owner has tried the real programs there.

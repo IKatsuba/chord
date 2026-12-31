@@ -1672,13 +1672,15 @@ says `No providers read.` An answer recorded in the old format shows only
 `Recorded in an older format; not shown.`, including with ctrl+o; its original
 JSON remains in the session record.
 
-Chord reads limits on Apple silicon and Intel Macs. On Linux, limits are
-unavailable. Codex needs its official native binary or its npm launcher
-with Node on PATH. Native Claude Code runs in a separate process group
+Chord reads limits on macOS and Linux (arm64 and x64). Linux checks used
+stand-ins for both programs on arm64. The x64 Claude probe ran under Rosetta.
+On Linux we have yet to test on x64 hardware or with a signed-in `claude`
+or `codex`. Codex needs its official native binary or its npm launcher with
+Node on PATH. Native Claude Code runs in a separate process group
 using the stream-json requests of Agent SDK 0.3.325's experimental usage
-getter. Missing executables, unsupported
-targets, custom ACP commands and failed or malformed reads return unavailable
-reasons. Chord installs no provider and adds no login or credential reader.
+getter. Missing executables, unsupported targets, custom ACP commands and
+failed or malformed reads return unavailable reasons. Chord installs no
+provider and adds no login or credential reader.
 Direct ACP remains supported on existing release targets.
 
 The Claude getter may change or disappear. Readers send no inference prompt,

@@ -1,5 +1,5 @@
-/// The layouts, numbers and calls of the system that chord relies on, asked of it by the program that is built. It starts `sleep` and signals that alone. On
-/// Linux it stands as its own gate too, as chord does.
+/// The layouts, numbers and calls of the system that chord relies on, asked of it by the program that is built. It starts `sleep` and
+/// itself, in the place of Claude, and signals those alone. On Linux it stands as its own gate too, as chord does.
 namespace hosting
 
 const TERM: i32 = 15
@@ -88,8 +88,9 @@ fn asked_of(mut bad: u8, child: chord.host.Child) -> bool needs { std.sys.Stdio,
     true
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } fails { std.os.Errno } { provide { std.Unsafe } { provide { chord.host.Spawn, chord.host.Select, chord.host.Keep, chord.host.Looks, chord.host.Paths, chord.host.Finds, chord.host.Kernel.Live, chord.host.Strike.Live } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Poll, std.os.Libc, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } fails { std.os.Errno, std.sys.IoError } { provide { std.Unsafe } { provide { chord.host.Spawn, chord.host.Select, chord.host.Keep, chord.host.Looks, chord.host.Paths, chord.host.Finds, chord.host.Kernel.Live, chord.host.Strike.Live } {
     if chord.host.stands_as_gate(std.os.args_bytes()) is .Some(status) { return status }
+    if stands_as_claude()? { return 0 }
     let bad: u8 = 0
 
     // Files, by `stat` and `realpath`.
@@ -119,8 +120,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
         tidied(one.pid)
     }
     // With a PATH that has no folder: no provider's program is found, and none is started.
-    let none = if std.os.linux() { "Resource collector compatibility is not verified on this platform." } else { "Official native provider executable is missing from PATH." }
-    so(mut bad, "the limits are read on macOS and not on Linux", ["claude", "codex"].all({ agent => chord.limits.found(agent, "/", false, chord.host.Environment.of(["PATH=/none"])) == .Err(none.clone()) }))
+    so(mut bad, "no provider's program is found where there is none", ["claude", "codex"].all({ agent => chord.limits.found(agent, "/", false, chord.host.Environment.of(["PATH=/none"])) == .Err("Official native provider executable is missing from PATH.") }))
+    provide { std.sys.Random.Live, std.tasks.PoolTasks, GoesOn, chord.limits.Official } { asks_claude(mut bad) }
     let _ = (try std.sys.Stdio.write_out("upgrade: ${upgrade_says()}\n")).is_ok()
     bad
 } } }

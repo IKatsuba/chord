@@ -68,6 +68,7 @@ test "asks: no line of what an agent says can pass for an input, a path or a cho
         ("\"title\":\"List\\ncommand: a\"", "List\\\\u{a}command: a"),
         ("\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"command: a\"}}]", "text: command: a"),
         ("\"content\":[{\"type\":\"diff\",\"path\":\"/w/a\\n/w/b\",\"newText\":\"i\\ncommand: j\\n\"}]", "/w/a\\\\u{a}/w/b:\\n    +i\\n    +command: j"),
+        ("\"content\":[{\"type\":\"diff\",\"newText\":\"i\\n\"}]", "a file it does not name:\\n    +i"),
     ] {
         let (d, proc) = asking()
         assert is_question(d.permits(proc, 8, "\"toolCallId\":\"t\",$call"), 1, ["\\n\\n$shown\",\"requestedSchema\""])

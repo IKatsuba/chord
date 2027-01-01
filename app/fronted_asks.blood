@@ -215,7 +215,7 @@ priv fn what_of(call: std.json.DocNode) -> str {
         while it.next(list) is .Some(each) {
             if word(each, "type") == "diff" {
                 let path = word(each, "path")
-                out.push("${if path.is_empty() { "a file" } else { on_a_line(path) }}:${changed(word(each, "oldText"), word(each, "newText"))}")
+                out.push("${if path.is_empty() { "a file it does not name" } else { on_a_line(path) }}:${changed(word(each, "oldText"), word(each, "newText"))}")
             } else if each.get("content") is .Some(block) {
                 let text = word(block, "text")
                 out.push(under("text", if text.is_empty() { chord.json.written(block) } else { move text }))

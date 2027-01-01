@@ -320,6 +320,17 @@ fn App.stop_own_monitor(mut a: App, i: u64, id: str, now: chord.session.Now) -> 
 /// The same for a session by its number.
 fn App.stop_watch_of(mut a: App, session: u64, id: str, now: chord.session.Now) -> chord.serving.Value { if a.at(session) is .Some(i) { a.stop_own_monitor(i, id, now) } else { .Refused { why: chord.session.CLOSED } } }
 
+/// The same for the client of `chord mcp`, which is no session and has no launch: what it may ask of the runtimes. No row tells of it.
+fn App.called_outside(mut a: App, ask: u64, call: chord.serving.Call, now: chord.session.Now) {
+    let begun: Begun = match call {
+        .ListAgents { agent: .Some(runtime) } => a.read_agent(ask, 0, call, "", runtime, now),
+        .ListAgents { agent: .None } => .Done { value: .Agents { rows: a.all_agents() } },
+        .GetBudgets { agents } => .Waits { awaits: .Limits { number: a.read_limits(agents, now) } },
+        _ => return,
+    }
+    a.go_on(ask, 0, call, "", move begun, now)
+}
+
 /// Keeps what the open sessions of a runtime offer by now, which is asked for only here: of the last that says anything, main's before the others'.
 pub fn App.hear_offers(mut a: App, runtime: str) {
     let places: Vec<u64> = []
@@ -558,7 +569,11 @@ fn App.start_refusal(mut a: App, i: u64, runtime: str, model: Option<str>, kind:
     let spec = try a.spec_of(runtime)
     if spec is .Err(e) { return .Some(a.not_opened(runtime, e)) }
     a.hear_offers(runtime)
-    let offer = a.known.get_cloned(runtime)?
+    offer_fault(a.known.get_cloned(runtime)?, runtime, model, mode)
+}
+
+/// What an agent that offers this cannot be put on. Where it offers none, nothing is known.
+fn offer_fault(offer: chord.session.Offer, runtime: str, model: Option<str>, mode: Option<str>) -> Option<str> {
     if model is .Some(wanted) && offer.models() is .Some(models) {
         if !models.available.is_empty() && !models.available.any({ each => each.id == wanted }) { return .Some("$runtime offers no model $wanted; it offers ${std.text.join([each.id.clone() for each in models.available], ", ")}") }
     }
@@ -571,7 +586,7 @@ fn App.start_refusal(mut a: App, i: u64, runtime: str, model: Option<str>, kind:
 /// Why none of `agent` opened, as whoever asked for it is told.
 pub fn App.not_opened(a: App, agent: str, e: NotOpened) -> str {
     match e {
-        .NoStart { why: .Unknown } => "No agent named $agent; chord knows ${std.text.join(a.names(), ", ")}",
+        .NoStart { why: .Unknown } => chord.cli.no_runtime(agent, a.names()),
         .NoStart { why: .Refused { why } } => why.clone(),
         .Full => "This session has ${chord.roster.MOST} agents open; close_agent one first",
         .NoSource => "This session is closing; nothing can fork from it",

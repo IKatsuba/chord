@@ -83,6 +83,15 @@ fn Session.next_start(mut s: Session, now: Now, mut out: Vec<Act>) -> bool {
         }
         s.started += 1
     }
+    // What was set after one may have moved it, and an agent that says nothing of it may be anywhere.
+    for part in PARTS {
+        let .Some(want) = s.wanted_of(part) else { continue }
+        if !want.is_confirmed { continue }
+        let on = s.standing(part)
+        if on.current == .Some(want.id.clone()) { continue }
+        s.not_started(part, want, mut out, if on.current is .Some(its) { "the agent is in $its" } else { "the agent does not say what it is in" })
+        return true
+    }
     while s.started - PARTS.len() < s.spec.brought.entries.len() {
         let entry = read(s.spec.brought.entries[s.started - PARTS.len()])
         if s.value_of(entry.root()) is .Some(current) { if current != asked_value(entry.root()) {
@@ -139,7 +148,7 @@ priv fn Session.not_started(mut s: Session, part: Part, want: Starting, mut out:
     let from = if want.from.is_empty() { "" } else { ", ${want.from}" }
     let said = "${part_words(part, want.id)}$from: $why"
     // The Dart app says the kind of its error before what it says; copied.
-    if want.is_required { return s.turned_away(StartFault { why: "Bad state: Could not $said", is_gone: false }, mut out) }
+    if want.is_required { return s.turned_away(StartFault { why: "${if want.is_confirmed { "" } else { "Bad state: " }}Could not $said", is_gone: false }, mut out) }
     if part is .Effort { s.effort_refused = .Some("Could not $said") }
     s.refusals += 1
     s.transcript.failed("starting-${s.refusals}", chord.transcript.Failure { message: "Could not $said" })

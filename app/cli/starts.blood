@@ -29,6 +29,9 @@ pub fn Starts.names(s: Starts) -> Vec<str> {
     out
 }
 
+/// What is said of a name that none of them has.
+pub fn no_runtime(name: str, names: Vec<str>) -> str { "No agent named $name; chord knows ${std.text.join(names, ", ")}" }
+
 /// Where the paths of files are shown from.
 pub fn Starts.place(s: Starts) -> chord.settings.Place { s.place.clone() }
 

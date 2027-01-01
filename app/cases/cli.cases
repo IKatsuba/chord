@@ -58,3 +58,9 @@
 {"args":["acp","-V"],"user":null,"project":null,"columns":null,"stdin":false}
 {"args":["-C","/root"],"user":"{\"agent\":\"codex\",\"offeredAgents\":[\"zed\",\"codex\",\"none\",\"fx\",\"goose\",\"codex\",\"\\ud800\",\"gone\\n\",\"refused\"],\"agents\":{\"codex\":{\"command\":[\"my agent\",\"\",\"it's\",\"a\\\"b\",\"c:=\",\"c:x\",\"$HOME\",\"it's!\",\"back\\\\slash\",\"~/x\",\"é漢字\",\"\\u001b[31mred\"]},\"zed\":{\"command\":\"zed  --acp\\t--x\\nnext longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong\"},\"wide漢字\":{\"command\":\"漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字 😀 👨‍👩‍👧 x\"},\"\\ud800\":{\"command\":\"half \\ud801\"},\"\\u001b[1mbold\":{\"command\":[\" \",\"\\u0001\",\"tail \"]},\"fx\":{\"command\":\"  fx  \"},\"refused\":{\"command\":7},\"claude\":{\"model\":\"m\"},\"blank\":{\"command\":\" \"}}}","project":null,"columns":80,"stdin":true,"pick":1}
 {"args":["acp","--JSON"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["mcp"],"user":null,"project":null,"columns":null,"stdin":true}
+{"args":["mcp","-h"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["mcp","codex","x"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["mcp","--model","m"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["mcp","--agent-command","x --acp"],"user":null,"project":null,"columns":null,"stdin":false}
+{"args":["mcp","--help","--help"],"user":null,"project":null,"columns":null,"stdin":false}

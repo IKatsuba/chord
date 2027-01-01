@@ -45,7 +45,8 @@ pub struct Resume { pub id: str, pub record: Option<str> = .None, pub was: Optio
 pub struct Fork { pub id: str, pub from: str }
 
 /// `from` is where it was set, as a refusal says it: "set by --permission-mode". Without one that `is_required` the session does not start.
-pub struct Starting { pub id: str, pub from: str, pub is_required: bool = false }
+/// With `is_confirmed` too it starts only if the agent says at the end that this is what it is on.
+pub struct Starting { pub id: str, pub from: str, pub is_required: bool = false, pub is_confirmed: bool = false }
 
 /// A mode or a model in the agent's words.
 pub struct Mode { pub id: str, pub name: str }

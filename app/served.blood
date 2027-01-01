@@ -6,7 +6,8 @@
 namespace chord.app
 
 /// Somebody has to look how a session starts in this folder, and say it to `Server.placed`.
-pub struct Look { pub ask: u64, pub cwd: str }
+/// With an `order` it is for the agent that the client of `chord mcp` asks for there.
+pub struct Look { pub ask: u64, pub cwd: str, pub order: Option<chord.cli.Order> = .None }
 
 pub struct Server {
     /// What every agent gets.
@@ -22,8 +23,13 @@ pub struct Server {
     /// What the ids of all their agents are made of, and the person's settings file.
     pub seed: u64 = 0
     pub settings_file: Option<str> = .None
-    /// The agent's name.
+    /// The agent's name; "" for `chord mcp`, whose client names one with each.
     agent: str
+    /// What the client of `chord mcp` asks for while `hear_order` has its line.
+    order: Option<chord.cli.Order> = .None
+    /// The App that has no session, by its index, and what came of the calls it was asked.
+    lobby: Option<u64> = .None
+    pub told: Vec<(u64, chord.serving.Value)> = []
     /// Lines for the client, each with its end, and for stderr, without one: held as in `chord.json`. Whoever writes them leaves both empty.
     pub out: Vec<str> = []
     pub err: Vec<str> = []
@@ -39,7 +45,7 @@ pub struct Server {
     asked_records: u64 = 0
     /// Every session until its agent is gone, in the order they began.
     entries: Vec<Entry> = []
-    /// What is left of the sessions the client is done with, for as long as something of theirs runs or is on its way.
+    /// What is left of the sessions the client is done with, for as long as something of theirs runs or is on its way. The lobby is among them.
     resting: Vec<App> = []
     /// Requests that wait for the end of a change, whose number a session has as `ask`.
     changes: Vec<(u64, Change)> = []
@@ -57,7 +63,7 @@ pub struct Server {
 }
 
 /// A session the client asks for until it is known how it starts.
-struct Placing { ask: u64, servers: Vec<str>, entries: Vec<str>, is_withdrawn: bool = false, resume: Option<chord.session.Resume> = .None }
+struct Placing { ask: u64, servers: Vec<str>, entries: Vec<str>, order: Option<chord.cli.Order> = .None, is_withdrawn: bool = false, resume: Option<chord.session.Resume> = .None }
 
 @derive(Copy, Eq)
 enum Change { Option, Mode, Title }
@@ -157,6 +163,7 @@ pub fn Server.turn_limits(mut s: Server, now: chord.session.Now) needs { chord.l
     }
     // Of these nobody waits for an answer, but for the end of their readers.
     for each in mut s.resting { each.turn_limits(now) }
+    if s.at_lobby() is .Some(i) { s.resting[i].settle_calls(now) }
     s.settle(now)
 }
 
@@ -235,6 +242,64 @@ pub fn Server.hear(mut s: Server, line: str, now: chord.session.Now) {
     }
     s.settle(now)
     s.fade()
+}
+
+/// The same for a `session/new` of `chord mcp`, which asks for the agent besides.
+pub fn Server.hear_order(mut s: Server, line: str, order: chord.cli.Order, now: chord.session.Now) {
+    s.order = .Some(order.clone())
+    s.hear(line, now)
+    s.order = .None
+}
+
+/// Opens the App that has no session: it reads for `chord mcp` what the runtimes offer and what is left of them, by the `starts` of the folder chord was called in.
+pub fn Server.open_lobby(mut s: Server, move starts: chord.cli.Starts) {
+    let app = App.of_client(s.env, s.started, s.callers, s.seed)
+    app.starts = .Some(move starts)
+    s.lobby = .Some(s.started)
+    s.started += 1
+    s.resting.push(move app)
+}
+
+/// Has the lobby do a call, `list_agents` or `get_budgets`, which `told` answers by this number.
+pub fn Server.call(mut s: Server, ask: u64, call: chord.serving.Call, now: chord.session.Now) {
+    let .Some(i) = s.at_lobby() else { return }
+    s.hear_offers()
+    s.resting[i].called_outside(ask, call, now)
+    s.settle(now)
+}
+
+/// Nobody waits for that any more.
+pub fn Server.uncall(mut s: Server, ask: u64, now: chord.session.Now) {
+    if s.at_lobby() is .Some(i) { s.resting[i].withdrawn(ask, now) }
+    s.settle(now)
+    s.told.retain { each => each.0 != ask }
+}
+
+/// Where the lobby is among those that rest.
+fn Server.at_lobby(s: Server) -> Option<u64> {
+    let index = s.lobby?
+    for i in 0..s.resting.len() { if s.resting[i].index == index { return .Some(i) } }
+    .None
+}
+
+/// Has the lobby know what the open agents offer. Those of another folder may have other settings, so what they offer says nothing of this one.
+priv fn Server.hear_offers(mut s: Server) {
+    let .Some(i) = s.at_lobby() else { return }
+    let home = s.resting[i].shown_from().cwd
+    for k in 0..s.entries.len() {
+        if s.entries[k].app.shown_from().cwd != home { continue }
+        let agent = s.entries[k].agent.clone()
+        s.entries[k].app.hear_offers(agent)
+        if s.entries[k].app.known.get_cloned(agent) is .Some(offer) { s.resting[i].known.insert(move agent, offer) }
+    }
+}
+
+/// Why an agent is not even started: chord knows already that it cannot be put on that.
+priv fn Server.order_fault(mut s: Server, order: chord.cli.Order, cwd: str) -> Option<str> {
+    s.hear_offers()
+    let i = s.at_lobby()?
+    if s.resting[i].shown_from().cwd != cwd { return .None }
+    offer_fault(s.resting[i].known.get_cloned(order.agent)?, order.agent, order.model, order.mode)
 }
 
 /// What the threads told. Lines that came with one read go one by one: the client hears of each before the next changes anything.
@@ -408,8 +473,8 @@ fn no_transport(name: str) -> chord.acp.Fault { invalid("MCP server $name has an
 priv fn Server.create(mut s: Server, ask: u64, p: std.json.DocNode) {
     if refused_server(p) is .Some(name) { return s.refuse(ask, no_transport(name)) }
     s.client.hold(ask)
-    s.placing.push(Placing { ask, servers: each_of(p.get("mcpServers")), entries: each_of(p.get("configOptions")) })
-    s.looks.push(Look { ask, cwd: word(p, "cwd") })
+    s.placing.push(Placing { ask, servers: each_of(p.get("mcpServers")), entries: each_of(p.get("configOptions")), order: s.order.clone() })
+    s.looks.push(Look { ask, cwd: word(p, "cwd"), order: s.order.clone() })
 }
 
 /// How the session starts that a `Look` was for.
@@ -429,13 +494,18 @@ pub fn Server.placed(mut s: Server, ask: u64, move place: Result<chord.session.S
                 spec.resume = its.resume.clone()
                 // No number of a session that was is given again.
                 if s.started == SESSIONS_MAX { return s.refuse(ask, used_up()) }
+                let agent = s.agent.clone()
+                if its.order is .Some(order) {
+                    if s.order_fault(order, spec.cwd) is .Some(why) { return s.refuse(ask, chord.acp.Fault { code: INTERNAL, message: move why }) }
+                    agent = order.agent.clone()
+                }
                 let app = App.of_client(s.env, s.started, s.callers, s.seed)
-                app.tell_of(s.agent, .Off)
+                app.tell_of(agent, .Off)
                 app.starts = move starts
                 app.settings_file = s.settings_file.clone()
                 s.started += 1
                 let session = app.open(move spec, now)
-                s.entries.push(Entry { app: move app, session, name: "session ${s.started}", agent: s.agent.clone(), opening: .Some(ask), reopens: if its.resume is .Some(from) { .Some(from.id.clone()) } else { .None } })
+                s.entries.push(Entry { app: move app, session, name: "session ${s.started}", agent: move agent, opening: .Some(ask), reopens: if its.resume is .Some(from) { .Some(from.id.clone()) } else { .None } })
             },
         }
         return s.settle(now)
@@ -919,12 +989,17 @@ priv fn Server.settle(mut s: Server, now: chord.session.Now) {
     for each in s.entries { if each.is_over && !each.app.has_agent() { over.push(each.session) } }
     for session in over { if s.at(session) is .Some(i) { s.closed(i) } }
     for i in 0..s.entries.len() { s.entries[i].app.yields(mut s.to_agents, mut s.to_finder, mut s.to_records, mut s.to_server) }
+    if s.at_lobby() is .Some(i) {
+        for each in std.mem.take(mut s.resting[i].callers.out) { if each is .Served { ask, value } { s.told.push((ask, value.clone())) } else { s.to_server.push(each.clone()) } }
+    }
     for i in 0..s.resting.len() {
         s.resting[i].yields(mut s.to_agents, mut s.to_finder, mut s.to_records, mut s.to_server)
         s.resting[i].news = []
         s.resting[i].parted = []
     }
-    s.resting.retain { each => !each.is_at_rest() }
+    // The lobby waits for the next call, until there is none to come.
+    let lobby = if s.is_leaving { SESSIONS_MAX } else { s.lobby ?? SESSIONS_MAX }
+    s.resting.retain { each => !each.is_at_rest() || each.index == lobby }
 }
 
 /// A prompt's answer: how its turn ended, and with which tokens, as the agent counted them.

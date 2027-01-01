@@ -21,6 +21,7 @@ Options:
 Commands:
   agents   List the agents chord can start: name, title, command, and for those started by their own CLI whether PATH has it.
   acp      Serve ACP on stdin and stdout, for a client that starts chord as its agent; draws nothing.
+  mcp      Serve MCP on stdin and stdout, for a client that opens agents through chord; draws nothing.
   upgrade  Upgrade chord executable to latest or given version.
 
 Examples:
@@ -52,6 +53,13 @@ Options:
       --effort=<effort>            Start each of [agent]'s sessions on this effort, by its id for it.
       --permission-mode=<mode>     Start each of [agent]'s sessions in this mode, by its id for it.
       --no-mcp-servers             Start each of [agent]'s sessions with no MCP servers, chord's own included.
+Usage: chord mcp
+Version: <version>
+
+Serve MCP on stdin and stdout, for a client that opens agents through chord; draws nothing.
+
+Options:
+  -h, --help    Show this help.
 Usage: chord upgrade
 Version: <version>
 
@@ -608,4 +616,24 @@ start "codex" "/root" ["my agent","","it's","a\"b","c:=","c:x","$HOME","it's!","
 resume null null [] "chord codex --resume='-it'\\''s'" ["config/chord/settings.json: \"agents.refused.command\": expected a string, got a number · refused will not start","config/chord/settings.json: \"offeredAgents\": no agent named none, left out","config/chord/settings.json: \"offeredAgents\": no agent named gone\n, left out","config/chord/settings.json: \"offeredAgents\": no agent named refused, left out"]
 case 60 2
 err chord: Could not find an option named "--JSON".
+err 
+case 61 0
+err chord: mcp serves MCP on stdin and stdout, for a client that starts it.
+err chord: nothing to press here. Ctrl-D or Ctrl-C leaves; `chord` opens a window.
+err 
+serves mcp
+case 62 0
+out <mcp help>
+out 
+case 63 2
+err chord: Too many arguments: codex x
+err 
+case 64 2
+err chord: Unknown option "--model".
+err 
+case 65 2
+err chord: Unknown option "--agent-command".
+err 
+case 66 2
+err chord: Option "--help" can only occur once, but was found several times.
 err 

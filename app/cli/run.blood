@@ -91,6 +91,7 @@ const UNNAMED: str = "Option \"--agent-command\" needs an agent name to go with 
 const ABOUT: str = "A full-screen terminal client for ACP coding agents. A new unnamed interactive start asks which agent to use for this invocation; explicit commands, headless and resume routes keep their existing behavior."
 const ABOUT_AGENTS: str = "List the agents chord can start: name, title, command, and for those started by their own CLI whether PATH has it."
 const ABOUT_ACP: str = "Serve ACP on stdin and stdout, for a client that starts chord as its agent; draws nothing."
+const ABOUT_MCP: str = "Serve MCP on stdin and stdout, for a client that opens agents through chord; draws nothing."
 const ABOUT_UPGRADE: str = "Upgrade chord executable to latest or given version."
 
 priv fn examples() -> Vec<(str, str)> {
@@ -122,7 +123,7 @@ priv fn help(called: str, about: str, options: [Opt]) -> str {
 pub fn chord_help() -> str {
     // The one optional value takes its cells from the padding, as `args` knows none.
     let top = help("chord [agent]", ABOUT, chord_options()).replace("--resume     ", "--resume [id]")
-    let commands = columned([("agents", ABOUT_AGENTS.clone()), ("acp", ABOUT_ACP.clone()), ("upgrade", ABOUT_UPGRADE.clone())])
+    let commands = columned([("agents", ABOUT_AGENTS.clone()), ("acp", ABOUT_ACP.clone()), ("mcp", ABOUT_MCP.clone()), ("upgrade", ABOUT_UPGRADE.clone())])
     "$top\n\nCommands:\n$commands\n\nExamples:\n${columned(examples())}"
 }
 
@@ -131,6 +132,9 @@ pub fn agents_help() -> str { help("chord agents", ABOUT_AGENTS, agents_options(
 
 /// `chord acp --help`.
 pub fn acp_help() -> str { help("chord acp [agent]", ABOUT_ACP, acp_options()) }
+
+/// `chord mcp --help`.
+pub fn mcp_help() -> str { help("chord mcp", ABOUT_MCP, mcp_options()) }
 
 /// `chord upgrade --help`.
 pub fn upgrade_help() -> str { help("chord upgrade", ABOUT_UPGRADE, upgrade_options()) }
@@ -190,6 +194,7 @@ pub fn run(caller: Caller) -> Outcome needs { chord.host.Disk, std.sys.Fs, std.o
     let args = caller.args.clone()
     let is_agents = !args.is_empty() && args[0] == "agents"
     if !args.is_empty() && args[0] == "acp" { return acp(caller, args.slice(1, args.len())) }
+    if !args.is_empty() && args[0] == "mcp" { return mcp(caller, args.slice(1, args.len())) }
     if !args.is_empty() && args[0] == "upgrade" { return upgrade(args.slice(1, args.len())) }
     let dotted: Vec<(str, str)> = []
     if is_agents {

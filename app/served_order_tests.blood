@@ -1,0 +1,167 @@
+/// What `chord mcp` asks of the server beside what `chord acp` does: an agent by its name, a model and a mode that hold, and the calls that need no agent.
+namespace chord.app
+
+priv fn order(agent: str, model: Option<str> = .None, mode: Option<str> = .None) -> chord.cli.Order { chord.cli.Order { agent: agent.clone(), model: model.clone(), mode: mode.clone() } }
+
+priv fn named(id: Option<str>) -> Option<chord.session.Starting> { if id is .Some(its) { .Some(chord.session.Starting { id: its.clone(), from: "named in the call", is_required: true, is_confirmed: true }) } else { .None } }
+
+/// A server with a lobby in `/w`, and a client that said hello.
+priv fn lobby() -> Rig {
+    let r = Rig { s: Server.new("", chord.host.Environment {}) }
+    let _ = r.says(HELLO)
+    r.s.open_lobby(chord.cli.scripted("x"))
+    r
+}
+
+/// Opens an agent there as request `id`, which starts as it would by the files.
+priv fn Rig.orders(mut r: Rig, id: u64, its: chord.cli.Order, cwd: str = "/w") -> str {
+    r.s.hear_order("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/new\",\"params\":{\"cwd\":\"$cwd\",\"mcpServers\":[]}}", its, NOW)
+    for look in std.mem.replace(mut r.s.looks, []) {
+        let .Some(asked) = look.order else { continue }
+        let starts = chord.cli.scripted("x")
+        if look.cwd != "/w" { starts = chord.cli.scripted_in(look.cwd) }
+        let spec = chord.session.Spec { agent: asked.agent.clone(), command: .Argv { argv: ["x"] }, cwd: look.cwd.clone(), model: named(asked.model), mode: named(asked.mode) }
+        r.s.placed(look.ask, .Ok(move spec), NOW, .Some(move starts))
+    }
+    r.heard()
+}
+
+/// What an agent offers, on this model and in this mode; neither says what it is on where that is "".
+priv fn offers(model: str, mode: str) -> str {
+    let on = if mode.is_empty() { "" } else { "\"currentModeId\":\"$mode\"," }
+    let at = if model.is_empty() { "" } else { ",\"currentValue\":\"$model\"" }
+    "\"modes\":{$on\"availableModes\":[{\"id\":\"ask\",\"name\":\"Ask\"},{\"id\":\"full\",\"name\":\"Full\"}]},\"configOptions\":[{\"id\":\"model\",\"name\":\"Model\",\"category\":\"model\",\"type\":\"select\"$at,\"options\":[{\"value\":\"big\",\"name\":\"Big\"},{\"value\":\"small\",\"name\":\"Small\"}]}]"
+}
+
+/// The process that the last session's agent has.
+priv fn Rig.last_proc(r: Rig) -> u64 {
+    let n = r.s.entries.len() - 1
+    r.s.entries[n].app.procs[0]
+}
+
+priv fn Rig.comes_up(mut r: Rig, proc: u64, session: str, its: str) -> str {
+    let _ = r.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    r.agent(proc, "\"id\":1,\"result\":{\"sessionId\":\"$session\",$its}")
+}
+
+test "order: each session is of the agent that was asked for, under its name" {
+    let r = lobby()
+    let _ = r.orders(1, order("codex"))
+    let first = r.last_proc()
+    let _ = r.orders(2, order("claude"))
+    let second = r.last_proc()
+    assert r.comes_up(first, "a", offers("big", "ask")).contains("\"id\":1,\"result\":{\"sessionId\":\"a\"") && r.comes_up(second, "b", offers("big", "ask")).contains("\"id\":2,\"result\":{\"sessionId\":\"b\"")
+    assert r.s.entries[0].agent == "codex" && r.s.entries[1].agent == "claude"
+    // A session/new by itself asks for none.
+    r.s.hear("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[]}}", NOW)
+    assert r.s.looks.len() == 1 && r.s.looks[0].order.is_none()
+}
+
+test "order: a session starts on the model and in the mode that were named, and only where its agent says so" {
+    // What the agent is on first, what it says once it was asked, and why there is no session.
+    for (model, mode, at, then, why) in [
+        (Option<str>.None, Option<str>.Some("full"), ("big", "ask"), ("big", "full"), ""),
+        // A yes without a word of the mode is the protocol's own way to say that it is set.
+        (Option<str>.None, Option<str>.Some("full"), ("big", "ask"), ("big", ""), ""),
+        (Option<str>.None, Option<str>.Some("ask"), ("big", "ask"), ("", ""), ""),
+        (Option<str>.None, Option<str>.Some("full"), ("big", "ask"), ("big", "ask"), "Could not start in full mode, named in the call: the agent is in ask"),
+        (Option<str>.Some("small"), Option<str>.None, ("big", "ask"), ("small", "ask"), ""),
+        (Option<str>.Some("small"), Option<str>.None, ("big", "ask"), ("big", "ask"), "Could not start on small, named in the call: the agent is in big"),
+        (Option<str>.Some("small"), Option<str>.None, ("big", "ask"), ("", "ask"), "Could not start on small, named in the call: the agent does not say what it is in"),
+        (Option<str>.Some("huge"), Option<str>.None, ("big", "ask"), ("", ""), "Could not start on huge, named in the call: the agent offers big, small"),
+        (Option<str>.None, Option<str>.Some("yolo"), ("big", "ask"), ("", ""), "Could not start in yolo mode, named in the call: the agent offers ask, full"),
+    ] {
+        let r = lobby()
+        let _ = r.orders(1, order("codex", model, mode))
+        let proc = r.last_proc()
+        let said = r.comes_up(proc, "a", offers(at.0, at.1))
+        if !then.1.is_empty() || !then.0.is_empty() {
+            assert !said.contains("\"id\":1,")
+            // The mode is no option of this agent's, so what it goes to is said beside the answer.
+            if mode.is_some() {
+                if !then.1.is_empty() { let _ = r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"${then.1}\"}}") }
+                said = r.agent(proc, "\"id\":2,\"result\":{}")
+            } else { said = r.agent(proc, "\"id\":2,\"result\":{${offers(then.0, then.1)}}") }
+        }
+        if why.is_empty() { assert said.contains("\"id\":1,\"result\":{\"sessionId\":\"a\"") } else { assert said.contains("\"id\":1,\"error\"") && said.contains(chord.json.encoded(why)) && !said.contains("Bad state") }
+        for each in r.agents { assert !each.contains("session/prompt") }
+    }
+}
+
+test "order: what was set after the model may not have moved it" {
+    let r = lobby()
+    let _ = r.orders(1, order("codex", .Some("small"), .Some("full")))
+    let proc = r.last_proc()
+    let _ = r.comes_up(proc, "a", offers("big", "ask"))
+    assert r.agent(proc, "\"id\":2,\"result\":{${offers("small", "ask")}}") == ""
+    let _ = r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"config_option_update\",${offers("big", "full").replace("\"modes\"", "\"_modes\"")}}}")
+    let said = r.agent(proc, "\"id\":3,\"result\":{}")
+    assert said.contains("\"id\":1,\"error\"") && said.contains("Could not start on small, named in the call: the agent is in big")
+}
+
+test "lobby: it names the runtimes, reads one that is asked for, and then none starts on what that does not offer" {
+    let r = lobby()
+    r.s.call(1, .ListAgents { agent: .None }, NOW)
+    let told = std.mem.take(mut r.s.told)
+    assert told.len() == 1 && told[0].0 == 1
+    let .Agents { rows } = told[0].1 else { return assert false }
+    assert rows.any({ row => row.0 == "codex" && row.1 is .Unread })
+    r.s.call(2, .ListAgents { agent: .Some("nobody") }, NOW)
+    assert r.s.told.len() == 1 && r.s.told[0].1 == .NoRuntime { name: "nobody" }
+    r.s.told = []
+    r.s.call(3, .ListAgents { agent: .Some("codex") }, NOW)
+    // Nobody waits for the second any more, and the agent is read for the first.
+    r.s.call(4, .ListAgents { agent: .Some("codex") }, NOW)
+    r.s.uncall(4, NOW)
+    assert r.s.told.is_empty() && r.s.entries.is_empty()
+    let at = r.s.at_lobby() ?? 9
+    let proc = r.s.resting[at].procs[0]
+    let _ = r.comes_up(proc, "x", offers("big", "ask"))
+    assert r.s.told.any({ each => each.0 == 3 && each.1 is .Agents { .. } })
+    let _ = r.ends(proc)
+    for (its, why) in [(order("codex", .Some("gpt-9")), "codex offers no model gpt-9; it offers big, small"), (order("codex", .None, .Some("yolo")), "codex has no mode yolo · ask, full")] {
+        assert r.orders(5, its).contains("\"id\":5,\"error\":{\"code\":-32603,\"message\":${chord.json.encoded(why)}") && r.s.entries.is_empty()
+    }
+    // Another folder may have other settings, so there the agent itself has to say it.
+    assert r.orders(6, order("codex", .Some("gpt-9")), "/else") == "" && r.s.entries.len() == 1
+}
+
+test "lobby: what is open in its folder says what a runtime offers" {
+    let r = lobby()
+    let _ = r.orders(1, order("codex"), "/else")
+    let _ = r.comes_up(r.last_proc(), "a", offers("big", "ask"))
+    assert r.orders(2, order("codex", .Some("gpt-9"))) == ""
+    let _ = r.orders(3, order("claude"))
+    let _ = r.comes_up(r.last_proc(), "b", offers("big", "ask"))
+    assert r.orders(4, order("claude", .Some("gpt-9"))).contains("claude offers no model gpt-9; it offers big, small")
+}
+
+test "lobby: what is left of the limits is read without an agent, and whoever waits is told once" {
+    provide { Scripted } {
+        let r = lobby()
+        r.s.call(1, .GetBudgets { agents: .Some(["codex"]) }, NOW)
+        r.s.call(2, .GetBudgets { agents: .Some(["claude"]) }, NOW)
+        r.s.turn_limits(NOW)
+        assert r.s.told.is_empty() && r.s.next_wake(NOW).is_some()
+        r.s.uncall(2, NOW)
+        assert r.s.told.is_empty()
+        r.s.take([.Lines { proc: 1, lines: ["its own"] }], NOW)
+        r.s.turn_limits(NOW)
+        r.s.take([.Gone { proc: 1, exit: .Code { code: 0 }, words: chord.host.Words {} }], NOW)
+        r.s.turn_limits(NOW)
+        r.s.turn_limits(NOW)
+        assert r.s.told.len() == 1 && r.s.told[0].0 == 1 && r.s.told[0].1 is .Budgets { .. }
+        for each in r.s.to_server { assert !(each is .Served { .. }) }
+    }
+}
+
+test "lobby: it stays while nothing is open, and is gone once chord leaves" {
+    let r = lobby()
+    r.s.due(NOW)
+    assert r.s.at_lobby().is_some() && r.s.wake(NOW).is_none()
+    r.s.leave(true, NOW)
+    assert r.s.is_over()
+    r.s.call(1, .ListAgents { agent: .None }, NOW)
+    assert r.s.told.is_empty()
+    assert r.orders(2, order("codex")).contains("chord is closing")
+}

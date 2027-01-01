@@ -142,7 +142,7 @@ fn follow(told: chord.host.FromIo, mut server: chord.app.Server, is_leaving: boo
 priv fn place(link: chord.host.Link, mut server: chord.app.Server, mut serving: chord.cli.Serving) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
     while !server.looks.is_empty() {
         for look in std.mem.replace(mut server.looks, []) {
-            let chord.cli.Placed { lines, spec, starts } = serving.place(look.cwd)
+            let chord.cli.Placed { lines, spec, starts } = if look.order is .Some(order) { serving.place_order(look.cwd, order) } else { serving.place(look.cwd) }
             for line in lines { link.ask(.Note { text: "${chord.json.plain(line)}\n" }) }
             server.placed(look.ask, move spec, now(), move starts)
         }

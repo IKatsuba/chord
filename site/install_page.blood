@@ -8,7 +8,7 @@ priv const FROM_SOURCE: str = "git clone https://github.com/IKatsuba/chord &&\nc
 const PLACES: [(str, str, str); 4] = [
     ("HOMEBREW", "brew install ikatsuba/tap/chord", "macOS and Linux. chord upgrade brings later versions."),
     ("NPM", "npm i -g @chorded/chord", "macOS and Linux, with Node. bun, pnpm and yarn install it too. chord upgrade brings later versions."),
-    ("FROM SOURCE", FROM_SOURCE, "Needs git and Blood 0.0.25. The binary is build/chord: put it on your PATH, or start it as ./build/chord."),
+    ("FROM SOURCE", FROM_SOURCE, "Needs git and Blood 0.0.29. The binary is build/chord: put it on your PATH, or start it as ./build/chord."),
     ("SHELL", "chord claude", "Starts Claude Code through npx, which comes with Node. Sign in to Claude Code as you normally would. chord alone asks which agent to start."),
 ]
 

@@ -1,4 +1,4 @@
-# Blood 0.0.25 from its GitHub release, by the sums of its SHA256SUMS.txt,
+# Blood 0.0.29 from its GitHub release, by the sums of its SHA256SUMS.txt,
 # where its own installer would put it: tool/dev reads the toolchain's licences
 # there. Then the packages that package.lock pins.
 name: blood
@@ -8,12 +8,12 @@ runs:
   steps:
     - shell: bash
       env:
-        VERSION: 0.0.25
+        VERSION: 0.0.29
       run: |
         case "$RUNNER_OS-$RUNNER_ARCH" in
-          Linux-X64) kind=linux-x86_64 sum=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 ;;
-          Linux-ARM64) kind=linux-arm64 sum=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249 ;;
-          macOS-ARM64) kind=macos-arm64 sum=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566 ;;
+          Linux-X64) kind=linux-x86_64 sum=9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083 ;;
+          Linux-ARM64) kind=linux-arm64 sum=7d89c373b932ae318c022644e7101fa9a2cd792ff293e76012c19abcc5b51025 ;;
+          macOS-ARM64) kind=macos-arm64 sum=f9d08c66232ecf20ac9b57653e9556fd1f21e956e72cae2ba7cf829e303e7e86 ;;
           *) echo "no Blood for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
         esac
         archive="$RUNNER_TEMP/blood.tar.gz"

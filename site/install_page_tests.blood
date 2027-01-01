@@ -48,7 +48,7 @@ test "install page: a phone's cards, and a command with no room goes on in the n
     ]
     assert s.rows_from("FROM SOURCE", 9)[2..] == [
         "  $ git clone https://github.com/IKatsuba/chord &&", "    cd chord && mkdir build && blood pkg fetch &&", "    blood build chord.main -o build/chord", "",
-        "  Needs git and Blood 0.0.25. The binary is", "  build/chord: put it on your PATH, or start it as", "  ./build/chord.",
+        "  Needs git and Blood 0.0.29. The binary is", "  build/chord: put it on your PATH, or start it as", "  ./build/chord.",
     ]
     assert s.rows_from("THEN /", 8) == [
         "  THEN / OPEN A SESSION", "", "    SHELL                                 COPY", "    # in your project's folder", "    chord claude", "", "", "  Starts Claude Code through npx, which comes with",

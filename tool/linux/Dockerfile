@@ -6,13 +6,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates clang curl expect file gcc-x86-64-linux-gnu git libc6-dev-amd64-cross lld locales-all lsof make openssl procps rsync strace tmux unzip xz-utils \
   && rm -rf /var/lib/apt/lists/*
 ARG TARGETARCH
-ARG BLOOD=0.0.25
+ARG BLOOD=0.0.29
 ARG DENO=2.9.7
 RUN set -eu; cd /tmp; \
   case "$TARGETARCH" in \
-    arm64) blood=linux-arm64 blood_sum=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249 \
+    arm64) blood=linux-arm64 blood_sum=7d89c373b932ae318c022644e7101fa9a2cd792ff293e76012c19abcc5b51025 \
       deno=aarch64 deno_sum=c832298b1ad4422481334855f6003e0f54145762c5a134f20a489511d2f65bbf ;; \
-    amd64) blood=linux-x86_64 blood_sum=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 \
+    amd64) blood=linux-x86_64 blood_sum=9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083 \
       deno=x86_64 deno_sum=c6527f24f4b16031d3ae4fa9f658d5f11534c8d84ce7dc8502420280919c3490 ;; \
   esac; \
   curl -fsSL "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-$blood.tar.gz" -o blood.tgz; \

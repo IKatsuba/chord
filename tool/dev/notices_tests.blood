@@ -8,7 +8,7 @@ test "notices: the list says all that is in the tree, and NOTICES has it in orde
     provide { std.sys.Host, Programs.Live } {
         let text = notices(Places.here()?, list()?)?
         let from: u64 = 0
-        for each in ["Blood 0.0.25: LICENSE", "Blood 0.0.25: THIRD-PARTY-NOTICES.md", "Blood 0.0.25: UNICODE-LICENSE.txt", "Blood's packages ansi, diff,", "The Dart SDK", "The Dart package args 2.7.0", "The Dart package markdown", "Kept in cells/graphemes.blood", "Kept in app/ui/mark.blood"] { from = text.find_from("${"-".repeat(78)}\n$each", from)? }
+        for each in ["Blood 0.0.29: LICENSE", "Blood 0.0.29: THIRD-PARTY-NOTICES.md", "Blood 0.0.29: UNICODE-LICENSE.txt", "Blood's packages ansi, diff,", "The Dart SDK", "The Dart package args 2.7.0", "The Dart package markdown", "Kept in cells/graphemes.blood", "Kept in app/ui/mark.blood"] { from = text.find_from("${"-".repeat(78)}\n$each", from)? }
         for each in ["Copyright (c) 2026 Anomaly", "Copyright 2013, the Dart project authors.", "UNICODE LICENSE V3", "Copyright (c) 2025 opentui", "Copyright (c) 2024, Serverpod"] { assert text.contains(each) }
         let home = std.sys.Env.var("HOME") ?? "/"
         assert !text.contains(home)
@@ -73,16 +73,16 @@ test "notices: a change of Blood or of its packages is refused by its name" {
         checks_change("") { _, _ => {} }?
         checks_change("the Blood package new is not in the list") { at, _ => edited("${at.root}/package.lock", "    LockedDep {", "    LockedDep {\n      name: \"new\"\n      url: \"https://example.org/new.git\"\n      commit: \"1\"\n      hash: \"blake3:0\"\n    }\n    LockedDep {")? }?
         checks_change("the Blood package gone is in the list and nowhere else") { _, list => list.packages.push(List.Package { name: "gone", url: "", commit: "", licence: "blood" }) }?
-        checks_change("ansi is at commit 527") { at, _ => edited("${at.root}/package.lock", "commit: \"427", "commit: \"527")? }?
+        checks_change("ansi is at commit f81") { at, _ => edited("${at.root}/package.lock", "commit: \"e81", "commit: \"f81")? }?
         checks_change("ansi is from https://github.com/other/blood.git") { at, _ => edited("${at.root}/package.lock", "anomalyco/blood.git", "other/blood.git")? }?
-        checks_change("ansi has no licence, and is not of Blood 0.0.25's own") { at, list =>
+        checks_change("ansi has no licence, and is not of Blood 0.0.29's own") { at, list =>
             edited("${at.root}/package.lock", "anomalyco/blood.git", "other/blood.git")?
             list.packages[0].url = "https://github.com/other/blood.git"
         }?
         checks_change("ansi has a licence of its own that is not the one listed") { at, _ => put("${at.packages}/${first_hash(at)?}/LICENSE", "Mine\n")? }?
         for want in ["the licence of ansi is empty", "ansi has a licence of its own that is not the one listed"] { checks_change(want) { at, _ => put("${at.packages}/${first_hash(at)?}/LICENSE", " \n")? }? }
         checks_change("ansi is not fetched") { at, _ => std.sys.Fs.remove_tree("${at.packages}/${first_hash(at)?}")? }?
-        checks_change("Blood is 0.0.26, not 0.0.25 as listed") { at, _ => at.version = "0.0.26" }?
+        checks_change("Blood is 0.0.30, not 0.0.29 as listed") { at, _ => at.version = "0.0.30" }?
         checks_change("Blood's THIRD-PARTY-NOTICES.md is not the one listed") { at, _ => ended("${at.toolchain}/THIRD-PARTY-NOTICES.md", "more\n")? }?
         checks_change("Blood's UNICODE-LICENSE.txt is missing") { at, _ => std.sys.Fs.remove_tree("${at.toolchain}/UNICODE-LICENSE.txt")? }?
     }

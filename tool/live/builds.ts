@@ -34,6 +34,8 @@ const BUILDS = [
   "2fff2d12cb2c15a2f00d1121642e2ac345c2e6d583818001037f90dea3864a66",
   // CHD-869: fake.main from ec4390430, arm64. Neither the start of agents nor the wall has changed.
   "94585f0f75eb6ce9d982c6b4c03df1f3d886d073515c4222a67fce16e03510df",
+  // Built from 8cb5d772 (CHD-874) with Blood 0.0.29 as build/chord-fake, arm64.
+  "05312a4eb2e5ab61978cd62f6e7ac4c300d488e40511e1b3c7fc8133fc7d0eee",
 ];
 /** Those that may be started at all. */
 export const builds: Record<string, string[]> = { ours: BUILDS };

@@ -7876,8 +7876,8 @@ an answer that held a reply, and the model never sees it.
 - **Permissions are the person's**, by the owner's word of 1 January 2027.
   Where a call names no mode, the settings for that agent hold, as in the
   window. There is no read-only default and no cap. chord cannot tell
-  whether the person asked for the mode a caller names. Only the client's
-  own prompt for the call shows it.
+  whether the person asked for the mode a caller names. Before the agent
+  starts, only the client's own prompt for the call can show it to them.
 - **A request beyond the mode** goes to the person by elicitation, or is
   refused and told. It waits for a call to that agent: the 2025 versions of
   MCP neither forbid nor promise one outside a call, and we found no word
@@ -7888,7 +7888,8 @@ an answer that held a reply, and the model never sees it.
   patience, and the turn has cost money by then. `close_agent` stops it.
 - **The name `chord-mcp`** is advised for the client's own configuration.
   codex-acp 2.16.1 leaves out a server it is given under a name that Codex's
-  configuration has, and chord gives its own as `chord`.
+  configuration has. chord gives its own as `chord`, and as `chord-2` only
+  where a server it hands over itself has that name.
 - **The guard looks at the parents too**, as Codex starts an MCP server with
   a few variables of its environment. Only `open_agent` is refused below
   another `chord mcp`, so that the agent is told why.

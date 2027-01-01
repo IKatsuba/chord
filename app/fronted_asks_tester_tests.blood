@@ -1,0 +1,57 @@
+namespace chord.app
+
+priv fn Desk.respond(mut d: Desk, id: u64, result: str) -> str {
+    d.says("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}")
+}
+
+priv fn Desk.gave(d: Desk, proc: u64, id: u64, result: str) -> bool {
+    d.agents.filter { each => each == "$proc {\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}" }.len() == 1
+}
+
+test "asks: a held permission starts its own ten minutes after the previous question expires" {
+    let (d, proc) = asking()
+    assert is_question(d.wants(proc, 8, "First"), 1, ["First"])
+    assert d.wants(proc, 9, "Second").is_empty()
+    assert d.takes_back(1).is_empty()
+    d.ms += 600_000
+    assert d.respond(1, yes("Yes")).is_empty()
+    assert d.gave(proc, 8, REFUSED) && !d.gave(proc, 8, IS_YES)
+    assert d.passes(700_000).is_empty()
+    assert is_question(d.calls("read_reply", READS), 2, ["Second"])
+    d.ms += 599_999
+    assert d.respond(1, yes("Yes")).is_empty() && !d.gave(proc, 9, IS_YES)
+    assert d.respond(2, yes("Yes")).is_empty() && d.gave(proc, 9, IS_YES)
+    assert is_answer(d.stops(proc, 2), 2, [r#""refused":[{"asked":"First","why":"nobody answered within 10 minutes"}]"#])
+}
+
+test "asks: equal visible choices after escaping select only the offered id" {
+    let (d, proc) = asking()
+    let question = d.agent(proc, r#""id":8,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"t","title":"A\nB","rawInput":{"text":"first\n\nlast"}},"options":[{"optionId":"no","name":"A\nB","kind":"reject_once"},{"optionId":"yes","name":"A\\u{a}B","kind":"allow_once"}]}"#)
+    assert is_question(question, 1, [r#"A\\u{a}B\ntext:\n    first\n    \n    last"#, r#""enum":["A\\u{a}B","A\\u{a}B (2)"]"#])
+    assert d.respond(1, yes("A\\u{a}B")).is_empty()
+    assert d.gave(proc, 8, IS_NO) && !d.gave(proc, 8, IS_YES)
+}
+
+test "asks: an expired link cannot finish the waiting link of a task with the same id" {
+    let d = desk(ASKS)
+    d.f.server.callers = chord.host.Callers.new(4321, [5; 32])
+    let _ = d.opens("scout")
+    let owner = d.proc()
+    let _ = d.up(owner)
+    let launch = d.f.server.entries[0].app.launches[0]
+    d.f.server.entries[0].app.heard(.Called { ask: 1, launch, role: .Main, call: spawns("Look", "Look"), input: "{}" }, d.now())
+    let _ = d.passes(0)
+    let task = d.f.server.entries[0].app.procs[1]
+    let _ = d.up(task, "t")
+    let link = r#""id":8,"method":"elicitation/create","params":{"sessionId":"s","mode":"url","message":"Sign in","url":"https://example.test/","elicitationId":"e"}"#
+    let done = r#""method":"elicitation/complete","params":{"elicitationId":"e"}"#
+    assert is_question(d.agent(owner, link), 1, ["-1\""])
+    assert d.agent(task, link.replace("\"s\"", "\"t\"")).is_empty()
+    d.ms += 600_000
+    let accept = "{\"action\":\"accept\"}"
+    assert is_question(d.respond(1, accept), 2, ["-2\""])
+    assert d.gave(owner, 8, "{\"action\":\"cancel\"}")
+    assert d.respond(2, accept).is_empty() && d.gave(task, 8, accept)
+    assert d.agent(owner, done).is_empty()
+    assert d.agent(task, done).contains("-2\"") && d.agent(task, done).is_empty()
+}

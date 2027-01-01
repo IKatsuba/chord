@@ -128,6 +128,7 @@ priv fn expected_names(role: Role, full: Vec<str>) -> Vec<str> {
         .Task => ["send_message"],
         .Lead => ["list_agents", "get_budgets", "spawn_task", "open_agent", "send_message", "close_agent", "clear_agent", "monitor", "stop_monitor", "list_monitors"],
         .Member => ["list_agents", "get_budgets", "spawn_task", "send_message", "close_agent", "monitor", "stop_monitor", "list_monitors"],
+        .Outside => ["list_agents", "get_budgets", "list_sessions", "open_agent", "send_message", "read_reply", "close_agent"],
     }
 }
 

@@ -404,6 +404,109 @@ test "front: the end of an agent is told again where the client took back the ca
     assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"])
 }
 
+test "front: what a call gave that is taken back late has its old place among the replies and the refusals" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.takes_back(1)
+    let _ = d.calls("send_message", "{\"to\":\"scout\",\"text\":\"More\"}")
+    let _ = d.wants(proc, 8, "First")
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    let _ = d.passes(1_000)
+    let _ = d.wants(proc, 9, "Second")
+    let _ = d.writes(proc, "two")
+    assert is_answer(d.stops(proc, 3), 2, ["\"replies\":[{\"text\":\"two\"}]", "\"unread\":1"])
+    let _ = d.updates(proc, BEGINS_OWN)
+    let _ = d.writes(proc, "three")
+    let _ = d.updates(proc, ENDS_OWN)
+    let _ = d.takes_back(2)
+    let all = d.calls("read_reply", "{\"to\":\"scout\"}")
+    assert is_answer(all, 3, ["\"replies\":[{\"text\":\"one\"},{\"text\":\"two\"},{\"text\":\"three\"}]", "\"refused\":[{\"asked\":\"First\"", "},{\"asked\":\"Second\""])
+}
+
+test "front: a refusal that is unread again stands before those that came later, though it came with no reply" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.wants(proc, 8, "First")
+    assert is_answer(d.passes(50_000), 1, ["\"refused\":[{\"asked\":\"First\""])
+    let _ = d.wants(proc, 9, "Second")
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    let _ = d.takes_back(1)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 2, ["\"refused\":[{\"asked\":\"First\"", "},{\"asked\":\"Second\""])
+}
+
+test "front: of two calls whose answers each gave something either can be taken back" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.calls("send_message", "{\"to\":\"scout\",\"text\":\"More\"}")
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    let _ = d.passes(1_000)
+    let _ = d.writes(proc, "two")
+    let _ = d.stops(proc, 3)
+    let _ = d.takes_back(1)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 3, ["\"replies\":[{\"text\":\"one\"}]"])
+}
+
+test "front: what was given again is unread again by the call that had it last, and by none before" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 2, ["\"read\":true"])
+    let _ = d.takes_back(1)
+    assert is_answer(d.sessions(), 3, ["\"unread\":0"])
+    let _ = d.takes_back(2)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 4, ["\"replies\":[{\"text\":\"one\"}]"])
+}
+
+test "front: a call that heard only why an agent failed keeps what another was given of it" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.calls("read_reply", "{\"to\":\"scout\"}")
+    let _ = d.writes(proc, "half")
+    let said = d.dies(proc)
+    assert said.lines().len() == 2 && said.lines().filter { each => each.contains("\"half\"") }.len() == 1
+    assert is_answer(d.sessions(), 3, ["\"sessions\":[]"])
+    let _ = d.takes_back(1)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 4, ["\"replies\":[{\"text\":\"half\",\"error\":"], true)
+}
+
+test "front: of the agents that failed those are kept that the client heard of last, whenever they were opened" {
+    let d = desk()
+    let _ = d.opens("first")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.writes(proc, "half")
+    for k in 0..8 {
+        let _ = d.opens("other$k")
+        let other = d.proc()
+        let _ = d.up(other, "o$k")
+        let _ = d.dies(other)
+    }
+    let _ = d.dies(proc)
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"])
+    assert d.f.guests.len() == 8
+    let _ = d.takes_back(1)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"first\"}"), d.asked, ["\"replies\":[{\"text\":\"half\",\"error\":"], true)
+    // The one told of first went for it.
+    let _ = d.takes_back(2)
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"])
+    let _ = d.takes_back(3)
+    assert is_answer(d.sessions(), d.asked, ["\"name\":\"other1\""])
+}
+
 test "front: a turn that fails leaves its agent open" {
     let d = desk()
     let _ = d.opens("scout")

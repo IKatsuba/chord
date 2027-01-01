@@ -27,17 +27,22 @@ pub struct Front {
     /// The number of the last request to the server, and the time by which the calls have waited as long as they say.
     requests: u64 = 0
     passed: u64 = 0
+    /// How many answers said something new or again of an agent.
+    answers: u64 = 0
 }
 
 /// Whose turn runs in a session. One that is `Own` was begun by no message of the client's: nothing ends it but another or none.
 @derive(Copy, Eq)
 priv enum Turning { None, Clients, Own }
 
-/// What an agent said in a turn of a message, by the number of its request, or in one of its own, which is 0; and what it was refused by then.
-priv struct Said { turn: u64, reply: chord.serving.Reply, denied: Vec<chord.serving.Denied> }
+/// What an agent said in a turn of a message, by the number of its request, or in one of its own, which is 0; and what it was refused by then. `at` is its place
+/// among all that came of the agent, here and below.
+priv struct Said { at: u64, turn: u64, reply: chord.serving.Reply, denied: Vec<Refusal> }
+
+priv struct Refusal { at: u64, its: chord.serving.Denied }
 
 /// What the answer to a call handed over: replies, and the refusals that came with no reply yet.
-priv struct Handed { ask: u64, said: Vec<Said> = [], denied: Vec<chord.serving.Denied> = [] }
+priv struct Handed { ask: u64, said: Vec<Said> = [], denied: Vec<Refusal> = [] }
 
 /// An agent the client opened.
 struct Guest {
@@ -56,14 +61,17 @@ struct Guest {
     turning: Turning = .None
     heard: chord.headless.Reply = chord.headless.Reply.new()
     unread: Vec<Said> = []
-    /// What the client was last given of it.
-    last: Option<Handed> = .None
+    /// What the client was given of it of late, the last at the end, each by the newest call that had it.
+    handed: Vec<Handed> = []
     /// What it was refused since its last turn ended.
-    denied: Vec<chord.serving.Denied> = []
-    /// Why it takes no messages any more, whether its place is free since, and whether the client knows.
+    denied: Vec<Refusal> = []
+    /// How much came of it, and when it was last the matter of an answer, as `Front.answers` counts.
+    count: u64 = 0
+    answered: u64 = 0
+    /// Why it takes no messages any more, whether its place is free since, and the call that told the client so last.
     failed: Option<str> = .None
     is_out: bool = false
-    is_told: bool = false
+    told: Option<u64> = .None
 }
 
 /// A call that waits. `left` is for how long it still may.
@@ -72,8 +80,8 @@ struct Waiting { ask: u64, of: Awaited, left: u64, since: u64, next: u64 = 0, is
 /// For the reply of one turn, with how the agent is set where that call opened it; for whatever an agent says; or for the lobby, of a `runtime` or of the limits. `key` is the guest's.
 enum Awaited { Turn { key: u64, turn: u64, opens: bool }, Any { key: u64 }, Models { runtime: Option<str> }, Limits }
 
-/// How many that failed and have no more to tell are kept, for the calls the client may yet take back.
-priv const OVER_MAX: u64 = 8
+/// How much is kept for the calls that the client may yet take back: so many answers of an agent, and so many agents that failed and have no more to tell.
+priv const KEPT_MAX: u64 = 8
 
 /// How often a client that asks to hear of it is told that a call goes on.
 priv const STEP_MS: u64 = 10_000
@@ -215,7 +223,7 @@ priv fn Front.called(mut f: Front, ask: u64, call: chord.serving.Call, now: chor
                 let key = f.guests[i].key
                 // What it said before stays for who reads it.
                 if f.guests[i].failed.clone() is .Some(why) {
-                    if f.guests[i].unread.is_empty() && f.guests[i].denied.is_empty() { f.guests[i].hands(Handed { ask }) }
+                    if f.guests[i].unread.is_empty() && f.guests[i].denied.is_empty() { f.tells(i, ask) }
                     return f.answer(ask, .Refused { why })
                 }
                 f.requests += 1
@@ -346,7 +354,7 @@ priv fn Front.read(mut f: Front, line: str, now: chord.session.Now) {
         "_chord/session/state" => if f.of_session(session) is .Some(i) { f.guests[i].turns_to(word(params, "state"), word(params, "origin")) },
         _ => {
             if method != PERMISSION && method != FORM { return }
-            if f.over_session(session) is .Some(i) { f.guests[i].denied.push(chord.serving.Denied { asked: wanted_in(method, params), why: NO_ASKING }) }
+            if f.over_session(session) is .Some(i) { f.guests[i].denies(wanted_in(method, params), NO_ASKING) }
             f.server.hear("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":${if method == FORM { "{\"action\":\"cancel\"}" } else { "{\"outcome\":{\"outcome\":\"cancelled\"}}" }}}", now)
         },
     }
@@ -426,31 +434,44 @@ priv fn Guest.turns_to(mut g: Guest, state: str, origin: str) {
 priv fn Guest.says(mut g: Guest, turn: u64, ending: chord.serving.Ending) {
     let text = g.heard.text()
     g.heard = chord.headless.Reply.new()
-    g.unread.push(Said { turn, reply: chord.serving.Reply { text: move text, ending: ending.clone() }, denied: std.mem.take(mut g.denied) })
+    g.count += 1
+    g.unread.push(Said { at: g.count, turn, reply: chord.serving.Reply { text: move text, ending: ending.clone() }, denied: std.mem.take(mut g.denied) })
 }
 
-/// This is what the client was last given. Of one that failed it knows why by that.
+priv fn Guest.denies(mut g: Guest, asked: str, why: str) {
+    g.count += 1
+    g.denied.push(Refusal { at: g.count, its: chord.serving.Denied { asked: asked.clone(), why: why.clone() } })
+}
+
+/// The client is given this by now.
 priv fn Guest.hands(mut g: Guest, move its: Handed) {
-    g.last = .Some(move its)
-    g.is_told = g.failed.is_some()
+    g.handed.push(move its)
+    if g.handed.len() > KEPT_MAX { g.handed = g.handed.slice(1, g.handed.len()) }
 }
 
-/// The client took no notice of the answer to this call.
+/// The answer to this call is of the guest, and says why it failed if it did.
+priv fn Front.tells(mut f: Front, i: u64, ask: u64) {
+    f.answers += 1
+    f.guests[i].answered = f.answers
+    if f.guests[i].failed.is_some() { f.guests[i].told = .Some(ask) }
+}
+
+/// The client took no notice of the answer to this call. What that gave takes the place it had.
 priv fn Guest.unreads(mut g: Guest, ask: u64) {
-    let .Some(last) = g.last.clone() else { return }
-    if last.ask != ask { return }
-    g.last = .None
-    g.is_told = false
-    let said = last.said.clone()
-    said.append_move(std.mem.take(mut g.unread))
-    g.unread = move said
-    let denied = last.denied.clone()
-    denied.append_move(std.mem.take(mut g.denied))
-    g.denied = move denied
+    if g.told == .Some(ask) { g.told = .None }
+    for its in std.mem.take(mut g.handed) {
+        if its.ask != ask {
+            g.handed.push(its.clone())
+            continue
+        }
+        for each in its.said { g.unread.push(each.clone()) }
+        for each in its.denied { g.denied.push(each.clone()) }
+    }
+    g.unread.sort_by { a, b => a.at.cmp(b.at) }
 }
 
 /// Whether it failed, the client knows why, and there is nothing more to tell of it. It is there for a call that is taken back.
-priv fn Guest.is_over(g: Guest) -> bool { g.is_told && g.unread.is_empty() && g.denied.is_empty() }
+priv fn Guest.is_over(g: Guest) -> bool { g.told.is_some() && g.unread.is_empty() && g.denied.is_empty() }
 
 /// What it said between two turns, or as it went, is a reply too once somebody looks.
 priv fn Guest.gather(mut g: Guest) { if g.turns.is_empty() && g.turning == .None && !g.heard.text().is_empty() { g.says(0, .Done) } }
@@ -505,12 +526,18 @@ priv fn Front.settle(mut f: Front, now: chord.session.Now) {
             if value is .Some(its) { f.answer(each.ask, its) } else { f.calls.push(each.clone()) }
         }
     }
-    let over = [each.key for each in f.guests if each.is_over()]
-    if over.len() > OVER_MAX {
-        let first = over.slice(0, over.len() - OVER_MAX)
+    let over = [(each.answered, each.key) for each in f.guests if each.is_over()]
+    if over.len() > KEPT_MAX {
+        over.sort_by { a, b => a.0.cmp(b.0) }
+        let first = [each.1 for each in over.slice(0, over.len() - KEPT_MAX)]
         f.guests.retain { each => !first.contains(each.key) }
     }
-    f.stdio.keeps([(if each.last is .Some(last) { last.ask } else { 0 }) for each in f.guests])
+    let asks: Vec<u64> = []
+    for each in f.guests {
+        if each.told is .Some(ask) { asks.push(ask) }
+        for its in each.handed { asks.push(its.ask) }
+    }
+    f.stdio.keeps(asks)
     for k in 0..f.calls.len() {
         let its = f.calls[k].clone()
         if its.is_quiet || its.next > now.ms { continue }
@@ -550,25 +577,33 @@ priv fn Front.said(mut f: Front, ask: u64, key: u64, is_late: bool) -> Option<ch
     let is_idle = f.guests[i].standing() is .Idle
     if !all.is_empty() || is_late || f.guests[i].failed.is_some() || is_idle && !f.guests[i].denied.is_empty() { return .Some(f.heeds(ask, i, move all, false)) }
     if !is_idle { return .None }
+    f.tells(i, ask)
     let its = f.guests[i].clone()
-    let (replies, denied) = handed_words(its.last ?? Handed { ask: 0 })
+    let last = Handed { ask }
+    // This call has it now, and no longer the one before.
+    if !its.handed.is_empty() {
+        last = its.handed[its.handed.len() - 1].clone()
+        f.guests[i].handed[its.handed.len() - 1].ask = ask
+    }
+    let (replies, denied) = handed_words(last)
     .Some(.Heeded { its: chord.serving.Heeded { id: its.id.clone(), name: its.name.clone(), runtime: its.runtime.clone(), standing: .Idle, replies: move replies, is_read: true, denied: move denied } })
 }
 
 /// The replies and the refusals of an answer.
 priv fn handed_words(its: Handed) -> (Vec<chord.serving.Reply>, Vec<chord.serving.Denied>) {
-    let denied: Vec<chord.serving.Denied> = []
+    let denied = its.denied.clone()
     for each in its.said { for one in each.denied { denied.push(one.clone()) } }
-    for one in its.denied { denied.push(one.clone()) }
-    ([each.reply.clone() for each in its.said], move denied)
+    denied.sort_by { a, b => a.at.cmp(b.at) }
+    ([each.reply.clone() for each in its.said], [each.its.clone() for each in denied])
 }
 
 /// The answer to a call with these replies, which are read by it.
 priv fn Front.heeds(mut f: Front, ask: u64, i: u64, move said: Vec<Said>, opens: bool) -> chord.serving.Value {
     let handed = Handed { ask, said: move said, denied: std.mem.take(mut f.guests[i].denied) }
     let (replies, denied) = handed_words(handed)
-    // One that says only that the agent still works hands nothing over.
-    if !replies.is_empty() || !denied.is_empty() || f.guests[i].failed.is_some() { f.guests[i].hands(move handed) }
+    // One that says only that the agent still works, or has failed, hands nothing over, and what was handed over before stays that.
+    if !replies.is_empty() || !denied.is_empty() { f.guests[i].hands(move handed) }
+    f.tells(i, ask)
     let setup = if opens { f.setting(i) } else { chord.serving.Setup {} }
     let its = f.guests[i].clone()
     if its.failed is .Some(why) { if replies.is_empty() && denied.is_empty() && its.unread.is_empty() { return .Refused { why: why.clone() } } }

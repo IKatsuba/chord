@@ -31,6 +31,9 @@ pub enum Filled {
     Refused { why: str }
 }
 
+/// Why it is `Refused` where the person said no to the whole of it.
+pub const DECLINED: str = "the person declined"
+
 /// What a line meant.
 @derive(Eq, Show)
 pub enum Told {
@@ -203,7 +206,7 @@ priv fn Open.read(o: Open, root: std.json.DocNode) -> Filled {
     if root.get("error") is .Some(its) { return .Refused { why: "the client could not ask: ${if its.get("message") is .Some(words) { words.as_str() ?? "no reason" } else { "no reason" }}" } }
     let .Some(its) = root.get("result") else { return other }
     let action = if its.get("action") is .Some(word) { word.as_str() ?? "" } else { "" }
-    if action == "decline" { return .Refused { why: "the person declined" } }
+    if action == "decline" { return .Refused { why: DECLINED } }
     if action == "cancel" { return .Refused { why: "the person closed the question" } }
     if action != "accept" { return other }
     if o.is_link { return .Accepted { content: "" } }

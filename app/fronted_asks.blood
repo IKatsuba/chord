@@ -1,0 +1,216 @@
+/// What the agents of `chord mcp` ask the person, through its client: a permission, a form or a link, each with the agent's own words under two lines of
+/// chord's. A yes is only the client's word for an option that the agent offered. All else is a no, and the next answer says which and why.
+namespace chord.app
+
+/// A request that waits for the person. `ask` is its id with the server, as JSON; `question` is set while it is out with the client, since `since`.
+struct Asking { ask: str, method: str, asked: str, shown: chord.serving.Question, offered: Vec<Offer>, question: Option<u64> = .None, since: u64 = 0 }
+
+/// An option of a permission.
+priv struct Offer { id: str, name: str, is_no: bool }
+
+/// How long a question is open.
+const ASK_MS: u64 = 600_000
+
+priv const NO_PERSON: str = "this client cannot ask the person"
+priv const NO_LINKS: str = "this client cannot open links"
+priv const NO_SUCH_FORM: str = "this client cannot show this form"
+priv const LATE: str = "nobody answered within 10 minutes"
+
+/// Takes in a request of the agent's, or of one that it has opened.
+fn Front.asked_by(mut f: Front, i: u64, ask: str, method: str, params: std.json.DocNode, now: chord.session.Now) {
+    let g = f.guests[i].clone()
+    let who = "${g.name} (${g.runtime}), an agent opened through chord, asks"
+    let offered: Vec<Offer> = []
+    let can = f.stdio.asks()
+    let fault = if can.forms { "" } else { NO_PERSON }
+    let asked = word(params, "message")
+    let shown: chord.serving.Question = if method == PERMISSION {
+        let call = g.call_of(params)
+        let doc = chord.json.read(call) catch { std.json.Bad { .. } => std.json.Doc.new() }
+        asked = word(doc.root(), "title")
+        offered = offers_in(params)
+        if offered.is_empty() && fault.is_empty() { fault = NO_SUCH_FORM }
+        .Choice { message: "$who for permission in ${visible(f.folder(i))}.\nWhat follows is what it says it wants to do.\n\n${what_of(doc.root())}", options: offered.map { each => visible(each.name) } }
+    } else if word(params, "mode") == "url" {
+        let url = word(params, "url")
+        let id = word(params, "elicitationId")
+        let ours = "${g.id}-$id"
+        fault = if !can.links { NO_LINKS } else if is_web(url) { "" } else { "chord passes on links to http and https alone" }
+        if fault.is_empty() { f.links.push((move id, ours.clone())) }
+        .Link { message: "$who:\n${visible(asked)}", url: move url, id: move ours }
+    } else { .Form { message: "$who:\n${visible(asked)}", schema: if params.get("requestedSchema") is .Some(its) { chord.json.written(its) } else { "{\"type\":\"object\",\"properties\":{}}" } } }
+    let line = chord.json.trimmed(visible(chord.record.one_line(asked)))
+    let its = Asking { ask: ask.clone(), method: method.clone(), asked: if !line.is_empty() { line } else if method == PERMISSION { "a permission" } else { "a form" }, shown: move shown, offered: move offered }
+    if fault.is_empty() { f.guests[i].asks.push(move its) } else { f.refuse(i, its, fault, now) }
+}
+
+/// Says no to the agent, and keeps why for the next answer.
+priv fn Front.refuse(mut f: Front, i: u64, its: Asking, why: str, now: chord.session.Now) {
+    f.guests[i].denies(its.asked, why)
+    f.settle_with(its, if its.method == FORM { if why == chord.serving.DECLINED { "{\"action\":\"decline\"}" } else { "{\"action\":\"cancel\"}" } } else { "{\"outcome\":{\"outcome\":\"cancelled\"}}" }, now)
+}
+
+priv fn Front.settle_with(mut f: Front, its: Asking, result: str, now: chord.session.Now) { f.server.hear("{\"jsonrpc\":\"2.0\",\"id\":${its.ask},\"result\":$result}", now) }
+
+/// The client's answer to a question, which is out until then.
+fn Front.filled(mut f: Front, question: u64, filled: chord.serving.Filled, now: chord.session.Now) {
+    for i in 0..f.guests.len() { for k in 0..f.guests[i].asks.len() {
+        if f.guests[i].asks[k].question != .Some(question) { continue }
+        let its = f.guests[i].asks.remove(k) catch { NotFound { .. } => return }
+        return match filled {
+            .Refused { why } => f.refuse(i, its, why, now),
+            .Accepted { content } => f.settle_with(its, if content.is_empty() { "{\"action\":\"accept\"}" } else { "{\"action\":\"accept\",\"content\":$content}" }, now),
+            .Chosen { at } => {
+                let .Some(way) = its.offered.get_cloned(at) else { return f.refuse(i, its, NO_SUCH_FORM, now) }
+                if way.is_no { f.guests[i].denies(its.asked, "the person answered \"${visible(way.name)}\"") }
+                f.settle_with(its, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":${chord.json.encoded(way.id)}}}", now)
+            },
+        }
+    } }
+}
+
+/// The agent takes a request back.
+fn Front.takes_back(mut f: Front, ask: str) {
+    for i in 0..f.guests.len() {
+        let all = std.mem.take(mut f.guests[i].asks)
+        for each in all { if each.ask == ask { f.unask(each, "the agent took it back") } else { f.guests[i].asks.push(each.clone()) } }
+    }
+}
+
+priv fn Front.unask(mut f: Front, its: Asking, why: str) { if its.question is .Some(question) { if f.stdio.unask(question, why) is .Some(line) { f.out.push(line) } } }
+
+/// Nobody is there any more whom the answers could reach.
+fn Front.drop_asks(mut f: Front, asks: Vec<Asking>) { for each in asks { f.unask(each, "the agent is gone") } }
+
+/// Asks the client the first question of each agent that a call waits for, and ends those that nobody answered in time. Whether any was refused over it: then the
+/// server has more to say.
+fn Front.raise(mut f: Front, now: chord.session.Now) -> bool {
+    let has_refused = false
+    for i in 0..f.guests.len() {
+        let .Some(first) = f.guests[i].asks.get_cloned(0) else { continue }
+        let why = ""
+        if first.question.is_some() {
+            if now.ms < first.since + ASK_MS { continue }
+            f.unask(first, LATE)
+            why = LATE
+        } else {
+            if !f.is_awaited(f.guests[i].key) { continue }
+            if f.stdio.ask(first.shown) is .Some((question, line)) {
+                f.out.push(line)
+                f.guests[i].asks[0].question = .Some(question)
+                f.guests[i].asks[0].since = now.ms
+                continue
+            }
+            why = NO_SUCH_FORM
+        }
+        f.guests[i].asks = f.guests[i].asks.slice(1, f.guests[i].asks.len())
+        f.refuse(i, first, why, now)
+        has_refused = true
+    }
+    has_refused
+}
+
+/// By when a question of this guest's is to be answered, where the client has one.
+fn Guest.asked_until(g: Guest) -> Option<u64> {
+    let first = g.asks.get_cloned(0)?
+    if first.question.is_some() { .Some(first.since + ASK_MS) } else { .None }
+}
+
+/// Says that what a link was for is done.
+fn Front.link_done(mut f: Front, id: str) {
+    for (theirs, ours) in f.links { if theirs == id { f.out.push(chord.serving.link_done(ours)) } }
+    f.links.retain { each => each.0 != id }
+}
+
+priv fn is_web(url: str) -> bool {
+    let low = std.text.lower(url)
+    low.starts_with("https://") || low.starts_with("http://")
+}
+
+priv fn offers_in(params: std.json.DocNode) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    let .Some(list) = params.get("options") else { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(each) {
+        let id = word(each, "optionId")
+        let name = word(each, "name")
+        out.push(Offer { name: if name.is_empty() { id.clone() } else { move name }, id: move id, is_no: word(each, "kind").starts_with("reject") })
+    }
+    out
+}
+
+// What a call is for.
+
+/// The members of a call that a permission is asked by. An agent may name the call alone there, and have told these before.
+priv const TOLD: [str; 3] = ["title", "rawInput", "content"]
+
+/// Keeps what an update says of a call until that is over.
+fn Guest.hear_call(mut g: Guest, session: str, update: std.json.DocNode) {
+    if !(word(update, "sessionUpdate") is "tool_call" | "tool_call_update") { return }
+    let key = "$session ${word(update, "toolCallId")}"
+    if word(update, "status") is "completed" | "failed" {
+        let _ = g.works.remove(key)
+        return
+    }
+    let was = g.works.lookup(key) ?? "{}"
+    g.works.insert(move key, with_told(was, update))
+}
+
+priv fn with_told(was: str, update: std.json.DocNode) -> str {
+    let sets: Vec<(str, str)> = []
+    for name in TOLD { if update.get(name) is .Some(its) { if !its.is_null() { sets.push((name.clone(), chord.json.written(its))) } } }
+    let doc = chord.json.read(was) catch { std.json.Bad { .. } => return was.clone() }
+    chord.json.with_members(.Some(doc.root()), sets)
+}
+
+/// The call of a permission, as JSON, with what was told of it before.
+priv fn Guest.call_of(g: Guest, params: std.json.DocNode) -> str {
+    let .Some(call) = params.get("toolCall") else { return "{}" }
+    with_told(g.works.lookup("${word(params, "sessionId")} ${word(call, "toolCallId")}") ?? "{}", call)
+}
+
+/// All that the agent says of it: the title, each input by its name, its words, and each change of a file with every line of it.
+priv fn what_of(call: std.json.DocNode) -> str {
+    let out: Vec<str> = []
+    let title = word(call, "title")
+    if !title.is_empty() { out.push(visible(title)) }
+    if call.get("rawInput") is .Some(input) { if input.is_object() {
+        let it = input.fields()
+        while it.next(input) is .Some(field) { out.push("${visible(field.key_str())}: ${visible(field.value.as_str() ?? chord.json.written(field.value))}") }
+    } else if !input.is_null() { out.push(visible(input.as_str() ?? chord.json.written(input))) } }
+    if call.get("content") is .Some(list) { if list.is_array() {
+        let it = list.elems()
+        while it.next(list) is .Some(each) {
+            if word(each, "type") == "diff" {
+                out.push("\n${visible(word(each, "path"))}")
+                for (key, mark) in [("oldText", "-"), ("newText", "+")] { if each.get(key) is .Some(text) { if text.as_str() is .Some(its) { if !its.is_empty() { for line in chord.json.trimmed_end(its).split("\n") { out.push("$mark${visible(line)}") } } } } }
+            } else if each.get("content") is .Some(block) {
+                let text = word(block, "text")
+                out.push(if text.is_empty() { visible(chord.json.written(block)) } else { visible(text) })
+            } else { out.push(visible(chord.json.written(each))) }
+        }
+    } }
+    if out.is_empty() { "It does not say what." } else { std.text.join(out, "\n") }
+}
+
+/// The text with nothing in it that a terminal obeys or that turns the order of what is read: those are there by their numbers.
+fn visible(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if is_hidden(c) { out.push("\\u{${hex(c)}}") } else { std.text.push_char(mut out, c) }
+    }
+    out
+}
+
+priv fn is_hidden(c: u32) -> bool { c < 32 && c != '\n' && c != '\t' || c >= 127 && c < 160 || c >= 0x200B && c <= 0x200F || c >= 0x2028 && c <= 0x202E || c >= 0x2060 && c <= 0x206F || c == 0x61C || c == 0xFEFF || c >= 0xE0000 && c <= 0xE007F }
+
+priv fn hex(c: u32) -> str {
+    let out = ""
+    let left = c
+    while left > 0 || out.is_empty() {
+        let digit = (left % 16).to_u64()
+        out = "${"0123456789abcdef"[digit..digit + 1]}$out"
+        left /= 16
+    }
+    out
+}

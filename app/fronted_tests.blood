@@ -4,18 +4,19 @@ namespace chord.app
 /// A front with a client that said hello, and what the agents hear, as `PROC LINE`. `ms` is the time.
 struct Desk { f: Front, agents: Vec<str> = [], ms: u64 = 1000, asked: u64 = 0 }
 
-priv fn Desk.now(d: Desk) -> chord.session.Now { chord.session.Now { ms: d.ms, wall: d.ms } }
+fn Desk.now(d: Desk) -> chord.session.Now { chord.session.Now { ms: d.ms, wall: d.ms } }
 
-priv fn desk() -> Desk {
+/// `can` is what the client declares, as JSON.
+fn desk(can: str = "{}") -> Desk {
     let d = Desk { f: Front.new(chord.host.Environment {}) }
     d.f.begin(chord.cli.scripted("x"), d.now())
-    assert d.says("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"c\",\"version\":\"1\"}}}").contains("\"protocolVersion\":\"2025-11-25\"")
+    assert d.says("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":$can,\"clientInfo\":{\"name\":\"c\",\"version\":\"1\"}}}").contains("\"protocolVersion\":\"2025-11-25\"")
     assert d.says("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") == ""
     d
 }
 
 /// A line of the client's, and what it hears of it. `codex` and `claude` are there to be started.
-priv fn Desk.says(mut d: Desk, line: str) -> str {
+fn Desk.says(mut d: Desk, line: str) -> str {
     let now = d.now()
     d.f.hear(line, now)
     for look in std.mem.replace(mut d.f.server.looks, []) {
@@ -29,7 +30,7 @@ priv fn Desk.says(mut d: Desk, line: str) -> str {
     d.heard()
 }
 
-priv fn Desk.heard(mut d: Desk) -> str {
+fn Desk.heard(mut d: Desk) -> str {
     for each in std.mem.replace(mut d.f.server.to_agents, []) {
         match each {
             .Write { proc, line } => d.agents.push("$proc ${line.trim()}"),
@@ -41,60 +42,60 @@ priv fn Desk.heard(mut d: Desk) -> str {
 }
 
 /// Calls a tool by the next number.
-priv fn Desk.calls(mut d: Desk, tool: str, arguments: str, meta: str = "") -> str {
+fn Desk.calls(mut d: Desk, tool: str, arguments: str, meta: str = "") -> str {
     d.asked += 1
     d.says("{\"jsonrpc\":\"2.0\",\"id\":${d.asked},\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$arguments$meta}}")
 }
 
-priv fn Desk.opens(mut d: Desk, name: str, runtime: str = "codex") -> str { d.calls("open_agent", "{\"agent\":\"$runtime\",\"prompt\":\"Look\",\"name\":\"$name\"}") }
+fn Desk.opens(mut d: Desk, name: str, runtime: str = "codex") -> str { d.calls("open_agent", "{\"agent\":\"$runtime\",\"prompt\":\"Look\",\"name\":\"$name\"}") }
 
-priv fn Desk.takes_back(mut d: Desk, call: u64) -> str { d.says("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$call}}") }
+fn Desk.takes_back(mut d: Desk, call: u64) -> str { d.says("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$call}}") }
 
-priv fn Desk.agent(mut d: Desk, proc: u64, line: str) -> str {
+fn Desk.agent(mut d: Desk, proc: u64, line: str) -> str {
     d.f.take([.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",$line}"] }], d.now())
     d.heard()
 }
 
 /// The agent opened last, which each of these is of: its program, and what it was asked last.
-priv fn Desk.proc(d: Desk) -> u64 {
+fn Desk.proc(d: Desk) -> u64 {
     let n = d.f.server.entries.len() - 1
     d.f.server.entries[n].app.procs[0]
 }
 
-priv fn Desk.up(mut d: Desk, proc: u64, session: str = "s") -> str {
+fn Desk.up(mut d: Desk, proc: u64, session: str = "s") -> str {
     let _ = d.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1}")
     d.agent(proc, "\"id\":1,\"result\":{\"sessionId\":\"$session\",${offers("big", "ask")}}")
 }
 
-priv fn Desk.writes(mut d: Desk, proc: u64, text: str, session: str = "s") -> str {
+fn Desk.writes(mut d: Desk, proc: u64, text: str, session: str = "s") -> str {
     d.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}}")
 }
 
-priv fn Desk.updates(mut d: Desk, proc: u64, update: str) -> str { d.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{$update}}") }
+fn Desk.updates(mut d: Desk, proc: u64, update: str) -> str { d.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{$update}}") }
 
 /// The end of the turn that request `id` of chord's began; its first prompt is 2.
-priv fn Desk.stops(mut d: Desk, proc: u64, id: u64, reason: str = "end_turn") -> str { d.agent(proc, "\"id\":$id,\"result\":{\"stopReason\":\"$reason\"}") }
+fn Desk.stops(mut d: Desk, proc: u64, id: u64, reason: str = "end_turn") -> str { d.agent(proc, "\"id\":$id,\"result\":{\"stopReason\":\"$reason\"}") }
 
-priv fn Desk.dies(mut d: Desk, proc: u64, tail: str = "") -> str {
+fn Desk.dies(mut d: Desk, proc: u64, tail: str = "") -> str {
     d.f.take([.Gone { proc, exit: .Code { code: 1 }, words: chord.host.Words { tail: tail.clone() } }], d.now())
     d.heard()
 }
 
-priv fn Desk.passes(mut d: Desk, ms: u64) -> str {
+fn Desk.passes(mut d: Desk, ms: u64) -> str {
     d.ms += ms
     d.f.due(d.now())
     d.heard()
 }
 
 /// Whether this is the one answer to `call`, and an error where it should be, and has each of these in the value.
-priv fn is_answer(said: str, call: u64, parts: Vec<str>, is_error: bool = false) -> bool {
+fn is_answer(said: str, call: u64, parts: Vec<str>, is_error: bool = false) -> bool {
     said.lines().len() == 1 && said.contains("\"id\":$call,\"result\"") && said.contains("\"isError\":true") == is_error && parts.all({ part => said.contains(part) })
 }
 
 /// Words of the value alone.
 priv fn error_of(why: str) -> str { "\"structuredContent\":{\"error\":${chord.json.encoded(why)}}" }
 
-priv fn Desk.sessions(mut d: Desk) -> str { d.calls("list_sessions", "{}") }
+fn Desk.sessions(mut d: Desk) -> str { d.calls("list_sessions", "{}") }
 
 const BEGINS_OWN: str = "\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codebuddy.ai/unsolicitedTurn\":{}}"
 const ENDS_OWN: str = "\"sessionUpdate\":\"session_end\""
@@ -335,7 +336,7 @@ test "front: a start that fails is no end of an agent whose session has the numb
 }
 
 /// The agent asks for a permission by this title, as request `id`.
-priv fn Desk.wants(mut d: Desk, proc: u64, id: u64, title: str) -> str {
+fn Desk.wants(mut d: Desk, proc: u64, id: u64, title: str) -> str {
     d.agent(proc, "\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t$id\",\"title\":\"$title\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}")
 }
 

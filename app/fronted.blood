@@ -24,6 +24,8 @@ pub struct Front {
     calls: Vec<Waiting> = []
     /// What the server says of sessions that failed, until the line is read that ends their requests.
     fates: Vec<Fate> = []
+    /// The links that went out, each by the agent's id of it and by ours.
+    links: Vec<(str, str)> = []
     /// The number of the last request to the server, and the time by which the calls have waited as long as they say.
     requests: u64 = 0
     passed: u64 = 0
@@ -39,7 +41,7 @@ priv enum Turning { None, Clients, Own }
 /// among all that came of the agent, here and below.
 priv struct Said { at: u64, turn: u64, reply: chord.serving.Reply, denied: Vec<Refusal> }
 
-priv struct Refusal { at: u64, its: chord.serving.Denied }
+struct Refusal { at: u64, its: chord.serving.Denied }
 
 /// What the answer to a call handed over: replies, and the refusals that came with no reply yet.
 priv struct Handed { ask: u64, said: Vec<Said> = [], denied: Vec<Refusal> = [] }
@@ -65,6 +67,10 @@ struct Guest {
     handed: Vec<Handed> = []
     /// What it was refused since its last turn ended.
     denied: Vec<Refusal> = []
+    /// What it asks the person, in order. Only the first is out.
+    asks: Vec<Asking> = []
+    /// What its running calls are, by session and id.
+    works: Map<str, str> = Map.new()
     /// How much came of it, and when it was last the matter of an answer, as `Front.answers` counts.
     count: u64 = 0
     answered: u64 = 0
@@ -112,7 +118,7 @@ pub fn Front.hear(mut f: Front, line: str, now: chord.session.Now) {
                 f.server.uncall(ask, now)
                 for each in mut f.guests { each.unreads(ask) }
             },
-            .Filled { .. } => {},
+            .Filled { question, filled } => f.filled(question, filled, now),
         }
         f.follow(now)
     }
@@ -150,10 +156,16 @@ pub fn Front.wake(f: Front, now: chord.session.Now) -> Option<u64> {
     let least = f.server.next_wake(now)
     let gone = now.ms - std.num.min(f.passed, now.ms)
     for each in f.calls {
-        let ms = each.left - std.num.min(gone, each.left)
+        let stands = f.stands_still(each)
+        if stands && each.is_quiet { continue }
+        let ms = if stands { ASK_MS } else { each.left - std.num.min(gone, each.left) }
         if !each.is_quiet { ms = std.num.min(ms, each.next - std.num.min(now.ms, each.next)) }
         least = .Some(std.num.min(ms, least ?? ms))
     }
+    for each in f.guests { if each.asked_until() is .Some(at) {
+        let ms = at - std.num.min(now.ms, at)
+        least = .Some(std.num.min(ms, least ?? ms))
+    } }
     least
 }
 
@@ -167,17 +179,33 @@ pub fn Front.leave(mut f: Front, answers: bool, now: chord.session.Now) {
         }
         f.answer(each.ask, .Refused { why: move why })
     } }
+    for i in 0..f.guests.len() {
+        let asks = std.mem.take(mut f.guests[i].asks)
+        if answers { f.drop_asks(asks) }
+    }
     f.server.leave(answers, now)
     f.server.out = []
     f.server.told = []
 }
 
-/// The calls have waited until now.
+/// The calls have waited until now, but for those that the person holds up.
 priv fn Front.pass(mut f: Front, now: chord.session.Now) {
     let gone = now.ms - std.num.min(f.passed, now.ms)
     f.passed = std.num.max(f.passed, now.ms)
-    for each in mut f.calls { each.left -= std.num.min(gone, each.left) }
+    for k in 0..f.calls.len() { if !f.stands_still(f.calls[k]) { f.calls[k].left -= std.num.min(gone, f.calls[k].left) } }
 }
+
+/// Whether the time of a call stands still, as the person is asked something meanwhile.
+priv fn Front.stands_still(f: Front, its: Waiting) -> bool {
+    if its.key() is .Some(key) { if f.at(key) is .Some(i) { return f.guests[i].asked_until().is_some() } }
+    false
+}
+
+/// The guest a call waits for.
+priv fn Waiting.key(w: Waiting) -> Option<u64> { match w.of { .Turn { key, .. } | .Any { key } => .Some(key), .Models { .. } | .Limits => .None } }
+
+/// Whether any call waits for this guest.
+fn Front.is_awaited(f: Front, key: u64) -> bool { f.calls.any({ each => each.key() == .Some(key) }) }
 
 priv fn Front.answer(mut f: Front, ask: u64, value: chord.serving.Value) { if f.stdio.served(ask, value) is .Some(line) { f.out.push(line) } }
 
@@ -288,6 +316,7 @@ priv fn Front.close(mut f: Front, ask: u64, i: u64, now: chord.session.Now) {
     f.guests[i].gather()
     let its = f.guests.remove(i) catch { NotFound { .. } => return }
     f.roster.close(its.key)
+    f.drop_asks(its.asks)
     f.give_up(its.key, closed_words(its.name))
     f.answer(ask, .Closed { name: its.name.clone(), unread: its.unread.len() })
     if its.failed.is_none() { f.end(its, now) }
@@ -297,8 +326,7 @@ priv fn Front.close(mut f: Front, ask: u64, i: u64, now: chord.session.Now) {
 priv fn Front.give_up(mut f: Front, key: u64, why: str) {
     let calls = std.mem.take(mut f.calls)
     for each in calls {
-        let is_it = match each.of { .Turn { key: of, .. } | .Any { key: of } => of == key, .Models { .. } | .Limits => false }
-        if is_it { f.answer(each.ask, .Refused { why: why.clone() }) } else { f.calls.push(each.clone()) }
+        if each.key() == .Some(key) { f.answer(each.ask, .Refused { why: why.clone() }) } else { f.calls.push(each.clone()) }
     }
 }
 
@@ -309,8 +337,20 @@ priv fn Front.end(mut f: Front, its: Guest, now: chord.session.Now) {
 
 // What the server tells.
 
-/// Takes in all that the server says, also of what that has it do, and then answers the calls for which there is something by now.
+/// Takes in all that the server says, also of what that has it do, and then answers the calls for which there is something by now. What they leave over may ask.
 priv fn Front.follow(mut f: Front, now: chord.session.Now) {
+    loop {
+        f.drain(now)
+        for fate in std.mem.take(mut f.fates) { if fate.of is .Session { id } { if f.of_session(id) is .Some(i) { f.guests[i].fail("${f.guests[i].name}${fate.words}") } } }
+        for i in 0..f.guests.len() { if f.guests[i].failed.is_some() { f.drop_asks(std.mem.take(mut f.guests[i].asks)) } }
+        f.settle(now)
+        // A no has the agent go on, which the server may say something of.
+        if !f.raise(now) { break }
+    }
+    f.goes_on(now)
+}
+
+priv fn Front.drain(mut f: Front, now: chord.session.Now) {
     loop {
         f.fates.append_move(std.mem.take(mut f.server.fates))
         let lines = std.mem.take(mut f.server.out)
@@ -322,8 +362,6 @@ priv fn Front.follow(mut f: Front, now: chord.session.Now) {
             f.answer(ask, value)
         }
     }
-    for fate in std.mem.take(mut f.fates) { if fate.of is .Session { id } { if f.of_session(id) is .Some(i) { f.guests[i].fail("${f.guests[i].name}${fate.words}") } } }
-    f.settle(now)
 }
 
 /// The guest whose session, by the client's id, this is.
@@ -350,23 +388,15 @@ priv fn Front.read(mut f: Front, line: str, now: chord.session.Now) {
     let .Some(params) = root.get("params") else { return }
     let session = word(params, "sessionId")
     match method {
-        "session/update" => if f.of_session(session) is .Some(i) { if params.get("update") is .Some(update) { let _ = f.guests[i].heard.take(update) } },
-        "_chord/session/state" => if f.of_session(session) is .Some(i) { f.guests[i].turns_to(word(params, "state"), word(params, "origin")) },
-        _ => {
-            if method != PERMISSION && method != FORM { return }
-            if f.over_session(session) is .Some(i) { f.guests[i].denies(wanted_in(method, params), NO_ASKING) }
-            f.server.hear("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":${if method == FORM { "{\"action\":\"cancel\"}" } else { "{\"outcome\":{\"outcome\":\"cancelled\"}}" }}}", now)
+        "session/update" => if params.get("update") is .Some(update) {
+            if f.of_session(session) is .Some(i) { let _ = f.guests[i].heard.take(update) }
+            if f.over_session(session) is .Some(i) { f.guests[i].hear_call(session, update) }
         },
+        "_chord/session/state" => if f.of_session(session) is .Some(i) { f.guests[i].turns_to(word(params, "state"), word(params, "origin")) },
+        "$$/cancel_request" => if params.get("requestId") is .Some(its) { f.takes_back(chord.json.written(its)) },
+        "elicitation/complete" => f.link_done(word(params, "elicitationId")),
+        _ => if method == PERMISSION || method == FORM { if f.over_session(session) is .Some(i) { f.asked_by(i, id, method, params, now) } },
     }
-}
-
-priv const NO_ASKING: str = "this client cannot ask the person"
-
-/// What a request is for, as the agent says it, on one line.
-priv fn wanted_in(method: str, params: std.json.DocNode) -> str {
-    let its = if method == FORM { word(params, "message") } else if params.get("toolCall") is .Some(call) { word(call, "title") } else { "" }
-    let said = chord.json.trimmed(chord.record.one_line(cells.stripped(its)))
-    if said.is_empty() { if method == FORM { "a form" } else { "a permission" } } else { said }
 }
 
 /// The answer to a request of ours: a session is there or is not, or a turn has ended.
@@ -438,7 +468,7 @@ priv fn Guest.says(mut g: Guest, turn: u64, ending: chord.serving.Ending) {
     g.unread.push(Said { at: g.count, turn, reply: chord.serving.Reply { text: move text, ending: ending.clone() }, denied: std.mem.take(mut g.denied) })
 }
 
-priv fn Guest.denies(mut g: Guest, asked: str, why: str) {
+fn Guest.denies(mut g: Guest, asked: str, why: str) {
     g.count += 1
     g.denied.push(Refusal { at: g.count, its: chord.serving.Denied { asked: asked.clone(), why: why.clone() } })
 }
@@ -479,6 +509,8 @@ priv fn Guest.gather(mut g: Guest) { if g.turns.is_empty() && g.turning == .None
 priv fn Guest.standing(g: Guest) -> chord.serving.Standing {
     if g.failed is .Some(why) { return .Failed { why: why.clone() } }
     if g.session.is_none() { return .Starting }
+    // One of its own agents may ask when its turn is long over.
+    if !g.asks.is_empty() { return .Waits { asked: g.asks[0].asked.clone() } }
     if g.turns.is_empty() && g.turning == .None { .Idle } else { .Working }
 }
 
@@ -488,12 +520,17 @@ priv fn Front.rows(mut f: Front) -> Vec<chord.serving.OpenRow> {
         if f.guests[i].is_over() { continue }
         f.guests[i].gather()
         let on = f.setting(i)
-        let cwd = f.guests[i].cwd.clone()
-        if f.at_server(i) is .Some(k) { if f.server.its(k) is .Some(its) { cwd = chord.json.as_held(its.spec.cwd) } }
+        let cwd = f.folder(i)
         let g = f.guests[i].clone()
         out.push(chord.serving.OpenRow { id: g.id.clone(), name: g.name.clone(), runtime: g.runtime.clone(), model: on.model.clone(), mode: on.mode.clone(), cwd: move cwd, standing: g.standing(), unread: g.unread.len() })
     }
     out
+}
+
+/// Where the agent of a guest works.
+fn Front.folder(f: Front, i: u64) -> str {
+    if f.at_server(i) is .Some(k) { if f.server.its(k) is .Some(its) { return chord.json.as_held(its.spec.cwd) } }
+    f.guests[i].cwd.clone()
 }
 
 /// Where the server has the session of a guest.
@@ -509,7 +546,7 @@ priv fn Front.setting(f: Front, i: u64) -> chord.serving.Setup {
 
 // The answers.
 
-/// Answers what can be answered: first those that wait for one turn, as what is left is for whoever waits for anything. Then it says of the others that they go on.
+/// Answers what can be answered: first those that wait for one turn, as what is left is for whoever waits for anything.
 priv fn Front.settle(mut f: Front, now: chord.session.Now) {
     for i in 0..f.guests.len() { if f.guests[i].failed.is_some() && !f.guests[i].is_out {
         f.guests[i].is_out = true
@@ -538,13 +575,17 @@ priv fn Front.settle(mut f: Front, now: chord.session.Now) {
         for its in each.handed { asks.push(its.ask) }
     }
     f.stdio.keeps(asks)
+}
+
+/// Says of the calls that wait that they go on.
+priv fn Front.goes_on(mut f: Front, now: chord.session.Now) {
     for k in 0..f.calls.len() {
         let its = f.calls[k].clone()
         if its.is_quiet || its.next > now.ms { continue }
-        let key = match its.of { .Turn { key, .. } | .Any { key } => key, .Models { .. } | .Limits => continue }
+        let .Some(key) = its.key() else { continue }
         let .Some(i) = f.at(key) else { continue }
         let at = if f.guests[i].session.is_none() { "starting" } else { "working" }
-        let line = f.stdio.goes_on(its.ask, "${f.guests[i].name} is $at · ${(now.ms - std.num.min(its.since, now.ms)) / 1000} s")
+        let line = f.stdio.goes_on(its.ask, if f.guests[i].asks.is_empty() { "${f.guests[i].name} is $at · ${(now.ms - std.num.min(its.since, now.ms)) / 1000} s" } else { "${f.guests[i].name} waits for your answer" })
         if line is .Some(said) {
             f.out.push(said.clone())
             f.calls[k].next = now.ms + STEP_MS

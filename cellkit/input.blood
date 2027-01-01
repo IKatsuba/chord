@@ -18,7 +18,7 @@ priv const DECODED_MAX: u64 = 128
 
 /// Cuts the terminal's bytes as the Dart app does: takes pastes out, holds what is not whole yet, and gives
 /// the decoder whole keys and sequences only. Left to itself the decoder drops a paste over 1 MiB or with
-/// ctrl+c in it, reads one that stops half way as keys, takes ctrl+j for Enter, and types what is left of a
+/// ctrl+c in it, reads one that stops half way as keys, and types what is left of a
 /// sequence that came after an escape or too late.
 ///
 /// Pasted text never acts as keys: outside a paste the six bytes of the mark open one, whatever was begun before
@@ -167,9 +167,6 @@ priv fn Filter.read_keys(mut f: Filter, s: str, limit: u64, mut keys: std.bytes.
         if i >= limit { end = i } else if f.is_dropping {
             f.is_dropping = !is_final(b) && b != 27
             if b == 27 { continue }
-        } else if b == '\n' {
-            // In raw mode Enter is CR. This is ctrl+j as kitty writes it.
-            keys.push_str("\u{1b}[106;5u")
         } else if b == 0xEE || b == 0xEF {
             let c = std.text.decode_char(s, i)
             push_typed(mut keys, s[i..i + c.len])
@@ -220,10 +217,6 @@ priv fn Filter.read_escape(mut f: Filter, s: str, i: u64, mut keys: std.bytes.By
         27 => {
             keys.push_str("\u{1b}[27u")
             i + 1
-        },
-        '\n' => {
-            keys.push_str("\u{1b}[106;7u")
-            i + 2
         },
         '_' | '^' | 'X' => {
             push_alt(mut keys, b)

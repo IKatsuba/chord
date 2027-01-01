@@ -116,3 +116,12 @@ test "stdio: an answer nested deeper than calls can go is a refusal, and one wit
         }
     }
 }
+
+test "stdio: an answer is to the question whose number it has to the letter, and one that is only close to it is to none" {
+    let yes = r#""result":{"action":"accept","content":{"answer":"Yes"}}"#
+    let s = Stdio.new()
+    let _ = s.hear(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}"#)
+    assert s.ask(question("choice")).is_some() && s.unask(1, "").is_some() && s.ask(question("choice")).is_some()
+    for id in ["1", "2.0000000000000001", "1.9999999999999999", "2.0", "2e0", "20e-1", "-2", "\"2\"", "[2]", "{\"id\":2}", "null", "true"] { assert s.hear("{\"jsonrpc\":\"2.0\",\"id\":$id,$yes}").is_empty() }
+    assert s.hear("{\"jsonrpc\":\"2.0\",\"id\": 2 ,$yes}").map { each => shown(each) } == ["  question 2 chose 0"]
+}

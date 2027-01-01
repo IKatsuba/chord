@@ -62,14 +62,14 @@ pub fn Stdio.hear(mut s: Stdio, line: str) -> Vec<Told> {
     let root = doc.root()
     if root.is_array() { return back(rejected(.None, INVALID_REQUEST, "Invalid Request: Batch JSON-RPC payloads are not supported", "")) }
     if !root.is_object() { return back(rejected(.None, INVALID_REQUEST, "Invalid Request: a line must contain a JSON-RPC message object", "")) }
-    let id = id_in(root, "id")
     // Before its soundness is looked at: an answer that is not sound is one too, and no yes.
     if root.get("method").is_none() && (root.get("result").is_some() || root.get("error").is_some()) {
         // One with two ids may be of either question, so it is of none.
-        if id is .Some(its) { if times(root, "id") == 1 { if s.filled(its, root) is .Some(told) { return [told] } } }
+        if root.get("id") is .Some(its) { if times(root, "id") == 1 { if s.filled(chord.json.written(its), root) is .Some(told) { return [told] } } }
         // To nothing that is asked any more.
         return []
     }
+    let id = id_in(root, "id")
     let is_request = id.is_some()
     let method = if root.get("method") is .Some(name) { name.as_str() ?? "" } else { "" }
     // Also what has no sound params: a client that tries a newer protocol first goes on to this one by that answer.
@@ -178,7 +178,8 @@ priv fn Stdio.noted(mut s: Stdio, method: str, root: std.json.DocNode) -> Vec<To
     out
 }
 
-/// What an answer says to the question of this id; none where none is out.
+/// What an answer says to the question of this id, as the client wrote it; none where none is out. It has to be written as chord wrote it:
+/// read as a number, one that is close to a question's is rounded to it.
 priv fn Stdio.filled(mut s: Stdio, id: str, root: std.json.DocNode) -> Option<Told> {
     for i in 0..s.open.len() {
         if "${s.open[i].question}" != id { continue }

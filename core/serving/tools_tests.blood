@@ -181,9 +181,9 @@ test "answers: each state of an agent of chord mcp has its words" {
         (heeded(.Starting, []), "$WHO is still starting. read_reply with to \"3f9a1c07\" waits for its reply."),
         (heeded(.Working, []), "$WHO is still working. read_reply with to \"3f9a1c07\" waits for its reply."),
         (heeded(.Waits { asked: "Run npm test" }, []), "$WHO is waiting for the person to answer: Run npm test. read_reply with to \"3f9a1c07\" waits on."),
-        (heeded(.Idle, [Reply { text: "" }]), "scout ended its turn without a reply."),
-        (heeded(.Idle, [Reply { text: "", ending: .Failed { why: "no quota" } }]), "scout's turn failed: no quota. It is still open; send_message reaches it."),
-        (Heeded { is_read: true, ..heeded(.Idle, [Reply { text: "x" }]) }, "scout has said nothing new. Its last reply, which you have read:\n<message from=\"scout · codex\">\nx\n</message>"),
+        (heeded(.Idle, [Reply { text: "" }]), "scout ended its turn without a reply.\nThe id of scout is 3f9a1c07."),
+        (heeded(.Idle, [Reply { text: "", ending: .Failed { why: "no quota" } }]), "scout's turn failed: no quota. It is still open; send_message reaches it.\nThe id of scout is 3f9a1c07."),
+        (Heeded { is_read: true, ..heeded(.Idle, [Reply { text: "x" }]) }, "scout has said nothing new. Its last reply, which you have read:\n<message from=\"scout · codex\">\nx\n</message>\nThe id of scout is 3f9a1c07."),
         (Heeded { unread: 1, denied: [Denied { asked: "Run the tests", why: "the person declined" }], ..heeded(.Idle, [Reply { text: "x", ending: .Stopped { reason: "max_tokens" } }]) }, "Refused while it worked: Run the tests (the person declined). Do not get it done another way; tell the person.\n$THEIRS<message from=\"scout · codex\">\nx\n</message>\nIt stopped early: max_tokens.\n1 earlier reply is unread; read_reply gives it."),
     ] { assert its.words() == want }
     let all = Heeded { is_read: true, unread: 2, denied: [Denied { asked: "a", why: "b" }], ..heeded(.Waits { asked: "c" }, [Reply { text: "", ending: .Stopped { reason: "d" } }]) }

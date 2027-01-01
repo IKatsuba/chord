@@ -65,7 +65,8 @@ pub fn Stdio.hear(mut s: Stdio, line: str) -> Vec<Told> {
     let id = id_in(root, "id")
     // Before its soundness is looked at: an answer that is not sound is one too, and no yes.
     if root.get("method").is_none() && (root.get("result").is_some() || root.get("error").is_some()) {
-        if id is .Some(its) { if s.filled(its, root) is .Some(told) { return [told] } }
+        // One with two ids may be of either question, so it is of none.
+        if id is .Some(its) { if times(root, "id") == 1 { if s.filled(its, root) is .Some(told) { return [told] } } }
         // To nothing that is asked any more.
         return []
     }
@@ -189,7 +190,7 @@ priv fn Stdio.filled(mut s: Stdio, id: str, root: std.json.DocNode) -> Option<To
 
 priv fn Open.read(o: Open, root: std.json.DocNode) -> Filled {
     let other = Filled.Refused { why: "the client's answer was none of the choices" }
-    if fault_of(root).is_some() { return other }
+    if fault_of(root).is_some() || is_ambiguous(root) { return other }
     if root.get("error") is .Some(its) { return .Refused { why: "the client could not ask: ${if its.get("message") is .Some(words) { words.as_str() ?? "no reason" } else { "no reason" }}" } }
     let .Some(its) = root.get("result") else { return other }
     let action = if its.get("action") is .Some(word) { word.as_str() ?? "" } else { "" }
@@ -204,6 +205,27 @@ priv fn Open.read(o: Open, root: std.json.DocNode) -> Filled {
     let .Some(name) = word.as_str() else { return other }
     for i in 0..offered.len() { if offered[i] == name { return .Chosen { at: i } } }
     other
+}
+
+/// How often a key stands in an object, however it is written.
+priv fn times(n: std.json.DocNode, key: str) -> u64 {
+    let out: u64 = 0
+    let it = n.fields()
+    while it.next(n) is .Some(field) { if field.key_str() == key { out += 1 } }
+    out
+}
+
+/// Whether an object in it has a key twice: then two readers may take it for two answers.
+priv fn is_ambiguous(n: std.json.DocNode) -> bool {
+    if n.is_array() {
+        let it = n.elems()
+        while it.next(n) is .Some(each) { if is_ambiguous(each) { return true } }
+    }
+    if !n.is_object() { return false }
+    let seen: Set<str> = Set.new()
+    let it = n.fields()
+    while it.next(n) is .Some(field) { if !seen.insert(field.key_str()) || is_ambiguous(field.value) { return true } }
+    false
 }
 
 /// The one field of a choice.

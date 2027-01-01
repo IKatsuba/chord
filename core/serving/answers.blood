@@ -232,6 +232,8 @@ fn Heeded.words(h: Heeded) -> str {
         .Waits { asked } => out.push("$who is waiting for the person to answer: $asked. read_reply with to \"${h.id}\" waits on."),
         .Idle | .Failed => {},
     }
+    // Whoever reads the words alone needs the id too.
+    if !out.any({ each => each.starts_with(who) }) { out.push("The id of ${h.name} is ${h.id}.") }
     if h.unread > 0 { out.push("${h.unread} earlier ${if h.unread == 1 { "reply is" } else { "replies are" }} unread; read_reply gives ${if h.unread == 1 { "it" } else { "them" }}.") }
     std.text.join(out, "\n")
 }

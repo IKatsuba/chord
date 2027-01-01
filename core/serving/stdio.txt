@@ -117,7 +117,7 @@ case questions, 2025-11-25
 < {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3,"reason":"The agent took it back"}}
 > {"jsonrpc":"2.0","id":3,"result":{"action":"accept","content":{}}}
 > {"jsonrpc":"2.0","id":4,"result":{"action":"accept"}}
-  question 4 accepted 
+  question 4 accepted
 + done l-1
 < {"jsonrpc":"2.0","method":"notifications/elicitation/complete","params":{"elicitationId":"l-1"}}
 case questions, 2025-06-18

@@ -35,6 +35,8 @@ fn App.called(mut a: App, ask: u64, launch: u64, call: chord.serving.Call, input
         .ProposeTeam => return a.proposal_called(ask, launch, call, input, now),
         .Settings { action, path } => if action is .Read { a.settings_called(path) } else { return a.change_called(ask, launch, call, input, path, now) },
         .SendMessage { to, text } => return a.send_called(ask, launch, call, input, i, to, text, now),
+        // Only the client of `chord mcp` has it, whose calls do not come here.
+        .ReadReply { .. } => refused("read_reply is not a tool of this session"),
         .CloseAgent { to } => a.close_called(i, to, now),
         .ClearAgent { to } => a.clear_called(i, to, now),
         .SpawnTask { job } => a.spawn_called(i, job, now),

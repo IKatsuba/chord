@@ -19,7 +19,7 @@ priv fn App.let_in(mut a: App) -> str {
     let all: Vec<str> = []
     for each in std.mem.take(mut a.callers.out) {
         all.push(match each {
-            .Admit { launch, role, .. } => "in $launch ${match role { .Main => "main", .Fork => "fork", .Child => "child", .Task => "task", .Lead => "lead", .Member => "member" }}",
+            .Admit { launch, role, .. } => "in $launch ${match role { .Main => "main", .Fork => "fork", .Child => "child", .Task => "task", .Lead => "lead", .Member => "member", .Outside => "outside" }}",
             .Revoke { launch } => "over $launch",
             _ => "?",
         })

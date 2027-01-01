@@ -7820,3 +7820,19 @@ renames. Its 231 notes by method name alone were not applied.
 
 Of the three issues CHD-844 names, #363 is fixed. #388 and #459 are open.
 No copy in the code says that it was made for #363, so none was removed.
+
+## CHD-876, ship: `chord mcp` reads MCP with chord's own code
+
+Blood has an MCP package since CHD-674: `pkg/mcp`, on `pkg/jsonrpc`. We
+read its source at v0.0.29 and did not build it. `chord mcp` shares
+`core/serving` with chord's HTTP server instead, for four reasons.
+
+- The package has elicitation for the 2026-07-28 protocol alone. In
+  2025-06-18 and 2025-11-25 it cannot send `elicitation/create`, and the
+  client's answer has no event.
+- It leaves the check of a tool's arguments to its caller. Ours is there.
+- It answers `server/discover` as a server of 2026-07-28. We refuse it with
+  -32601, so that a client goes on to `initialize`.
+- It reads JSON-RPC by `pkg/jsonrpc`, which Q483 (CHD-674) decided against.
+
+With it chord would have two servers' worth of MCP code.

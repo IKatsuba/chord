@@ -88,24 +88,24 @@ priv fn obey(mut st: tui.Style, numbers: str) {
             27 => { st.reverse = false }
             29 => { st.strike = false }
             38 | 48 => {
-                let colour = tui.Color {}
+                let colour = ui.tokens.PackedColor.default()
                 if i + 1 < p.len() && p[i] == 5 {
                     colour = indexed(p[i + 1])
                     i += 2
                 } else if i + 3 < p.len() && p[i] == 2 {
-                    colour = tui.Color.rgb(channel(p[i + 1]), channel(p[i + 2]), channel(p[i + 3]))
+                    colour = ui.tokens.PackedColor.rgb(channel(p[i + 1]), channel(p[i + 2]), channel(p[i + 3]))
                     i += 4
                 }
                 if c == 38 { st.foreground = colour } else { st.background = colour }
             }
-            39 => { st.foreground = .{} }
-            49 => { st.background = .{} }
+            39 => { st.foreground = ui.tokens.PackedColor.default() }
+            49 => { st.background = ui.tokens.PackedColor.default() }
             _ => if c >= 30 && c <= 37 { st.foreground = indexed(c - 30) } else if c >= 40 && c <= 47 { st.background = indexed(c - 40) } else if c >= 90 && c <= 97 { st.foreground = indexed(c - 82) } else if c >= 100 && c <= 107 { st.background = indexed(c - 92) },
         }
     }
 }
 
 /// The first 16 are the terminal's own, however they were asked for.
-priv fn indexed(n: u64) -> tui.Color { if n < 16 { tui.Color.ansi(n.to_u8()) } else { tui.Color.palette(channel(n)) } }
+priv fn indexed(n: u64) -> ui.tokens.PackedColor { if n < 16 { ui.tokens.PackedColor.ansi(n.to_u8()) } else { ui.tokens.PackedColor.palette(channel(n)) } }
 
 priv fn channel(n: u64) -> u8 { std.num.min(n, 255).to_u8() }

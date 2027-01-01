@@ -52,6 +52,18 @@ test "ctrl+j is not Enter, and alt goes with either" {
     assert heard(["\u{1b}", "\n"], 30) == "27/0 106/4 "
 }
 
+test "Enter, ctrl+j and alt with either are the same keys from every terminal" {
+    // As old terminals send them, before and after the terminal has answered that it has kitty's keys.
+    for answer in ["", "\u{1b}[?0u", "\u{1b}[?1u", "\u{1b}[?31u"] {
+        assert heard(["$answer\r", "\n", "\u{1b}\r", "\u{1b}\n"]) == "13/0 106/4 13/2 106/6 "
+        assert heard(["$answer\n\n\r\n\u{1b}\n\n"]) == "106/4 106/4 13/0 106/4 106/6 106/4 "
+        // And as kitty writes them.
+        assert heard(["$answer\u{1b}[13u\u{1b}[106;5u\u{1b}[13;3u\u{1b}[106;7u"]) == "13/0 106/4 13/2 106/6 "
+        // In a paste each is a line end, alone or in two bytes.
+        assert heard(["$answer${pasted("a\nb\rc\r\nd\u{1b}\n")}\n"]) == "[a\nb\nc\nd\u{1b}\n] 106/4 "
+    }
+}
+
 test "an escape before another one is a key, and the other keeps its sequence" {
     let up: str = "57352/0 "
     assert heard(["\u{1b}\u{1b}[A"]) == "27/0 $up"

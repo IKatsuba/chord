@@ -9,8 +9,8 @@ pub struct DiffLook {
     pub dim: tui.Style = tui.Style { dim: true }
     pub added: tui.Style = tui.Style {}
     pub removed: tui.Style = tui.Style {}
-    pub added_fill: tui.Color = tui.Color {}
-    pub removed_fill: tui.Color = tui.Color {}
+    pub added_fill: ui.tokens.PackedColor = ui.tokens.PackedColor.default()
+    pub removed_fill: ui.tokens.PackedColor = ui.tokens.PackedColor.default()
     pub tint_text: tui.Style = tui.Style {}
     pub tones: Tones = Tones {}
     pub tint_tones: Tones = Tones {}
@@ -68,7 +68,7 @@ pub fn diff_rows(mut r: Rows, c: Changes, lang: syntax.Lang, width: u64, look: D
         }
         if !is_first { r.copy.push("\n") }
         is_first = false
-        let (sign, ink, fill) = match x.side { .Added => ("+", look.added, look.added_fill), .Removed => ("-", look.removed, look.removed_fill), _ => (" ", tui.Style {}, tui.Color {}) }
+        let (sign, ink, fill) = match x.side { .Added => ("+", look.added, look.added_fill), .Removed => ("-", look.removed, look.removed_fill), _ => (" ", tui.Style {}, ui.tokens.PackedColor.default()) }
         let is_tinted = !fill.is_default()
         let own = merged(look.text, if is_tinted { look.tint_text } else { ink })
         let lead = Styled {}

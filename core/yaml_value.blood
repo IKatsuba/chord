@@ -16,10 +16,10 @@ pub fn read(text: str) -> Value fails { Refused } {
     // This asks for such an escape alone: all else is said of the text as it stands.
     let apart = halves_apart(whole)
     if apart != whole {
-        let tried = try yaml.parse_with(apart, yaml.Options { allow_duplicate_keys: true, validate_aliases: false })
+        let tried = try yaml.Doc.parse(apart, yaml.Options { allow_duplicate_keys: true, validate_aliases: false })
         if tried is .Err(e) { if e.kind is .InvalidEscape { fail Refused { why: e.msg.clone(), line: e.line } } }
     }
-    let doc = yaml.parse_with(whole, yaml.Options { allow_duplicate_keys: false, validate_aliases: true }) catch { yaml.Error { msg, line, .. } => fail Refused { why: msg.clone(), line } }
+    let doc = yaml.Doc.parse(whole, yaml.Options { allow_duplicate_keys: false, validate_aliases: true }) catch { yaml.Error { msg, line, .. } => fail Refused { why: msg.clone(), line } }
     let .Some(root) = doc.root_id() else { return .Nothing }
     value_of(doc, root, [])?
 }
@@ -70,7 +70,17 @@ priv fn value_of(doc: yaml.Doc, id: yaml.NodeId, under: Vec<yaml.NodeId>) -> Val
     }
     if doc.is_null(id) { return .Nothing }
     if doc.as_bool(id) is .Some(is) { return .Truth(is) }
-    if doc.as_f64(id) is .Some(x) { return .Number(if x != x { "NaN" } else if x == std.f64.INFINITY { "Infinity" } else if x == std.f64.NEG_INFINITY { "-Infinity" } else if x == 0.0 { "zero" } else { "some" }) }
+    let number = doc.as_f64(id)
+    if number.is_none() && doc.scalar_style(id) is .Plain && doc.tag(id).is_none() { number = whole_of(doc.as_str(id) ?? "") }
+    if number is .Some(x) { return .Number(if x != x { "NaN" } else if x == std.f64.INFINITY { "Infinity" } else if x == std.f64.NEG_INFINITY { "-Infinity" } else if x == 0.0 { "zero" } else { "some" }) }
     if doc.as_i64(id) is .Some(n) { return .Number(if n == 0 { "zero" } else { "some" }) }
     .Text(doc.as_str(id) ?? "")
+}
+
+/// A plain whole number of any length. `yaml` reads it as no float, and as no whole number once 64 bits do not hold it.
+priv fn whole_of(text: str) -> Option<f64> {
+    let digits = if text.starts_with("-") || text.starts_with("+") { text[1..] } else { text[0..] }
+    if digits.is_empty() { return .None }
+    for b in std.bytes.of_str(digits) { if !std.text.is_ascii_digit(b) { return .None } }
+    (try std.num.parse_f64(text)).ok()
 }

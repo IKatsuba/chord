@@ -26,16 +26,16 @@ fn Look.bleed(mut l: Look, theme: str) {
     match theme {
         "dark-ansi" | "light-ansi" => {
             // The other red is the error's.
-            let red: tui.Style = .{ foreground: tui.Color.ansi(1) }
+            let red: tui.Style = .{ foreground: ui.tokens.PackedColor.ansi(1) }
             let dim: tui.Style = .{ foreground: red.foreground, dim: true }
-            l.accent = if theme == "dark-ansi" { red } else { .{ foreground: tui.Color.ansi(9) } }
+            l.accent = if theme == "dark-ansi" { red } else { .{ foreground: ui.tokens.PackedColor.ansi(9) } }
             l.running = l.accent
             l.finished = .{}
             l.lit = red
             l.unlit = dim
             l.prompt = dim
             l.at_work = dim
-            l.blood = .Some(Blood { flat: red, shine: .Some(.{ foreground: tui.Color.ansi(15) }), shadow: dim, gathers: l.accent, dries: dim, fades: dim, flood: .Some(cellkit.FloodInk { flat: .Some(terminal.ansi(1)), ..FLOOD }) })
+            l.blood = .Some(Blood { flat: red, shine: .Some(.{ foreground: ui.tokens.PackedColor.ansi(15) }), shadow: dim, gathers: l.accent, dries: dim, fades: dim, flood: .Some(cellkit.FloodInk { flat: .Some(terminal.ansi(1)), ..FLOOD }) })
         },
         "light" | "light-daltonized" => {
             l.accent = ink(0x8f0d2e)

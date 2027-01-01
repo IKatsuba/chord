@@ -104,7 +104,7 @@ pub shareable service Kernel default Kernel.Live {
 shareable extern service Spawn {
     @target(os = "linux", os = "macos")
     fn spawn(mut pid: std.sys.SpawnPid, file: std.ffi.CStr, acts: Option<std.sys.SpawnActions>, attrs: Option<std.sys.SpawnAttrs>, @ptr argv: [u64], @ptr env: [u64]) -> i32 = "posix_spawn";
-    /// glibc has it from 2.29. std's `actions_dir` looks for it by name, but Blood 0.0.25 then refuses on Linux each test that provides `Kernel.Live`.
+    /// glibc has it from 2.29. std's `actions_dir` looks for it by name, but Blood 0.0.29 still refuses on Linux each test that provides `Kernel.Live`.
     @target(os = "linux")
     fn change_dir(mut acts: std.sys.SpawnActions, dir: std.ffi.CStr) -> i32 = "posix_spawn_file_actions_addchdir_np";
     /// std has no words for some of what a start fails with, a file of another format among them.

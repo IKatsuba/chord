@@ -15,7 +15,7 @@ fn team_said(cases: str) -> str fails { std.json.Bad } {
 
 priv fn of_typed(typed: str) -> Vec<str> {
     let out: Vec<str> = []
-    for places in [chord.ui.team_places(), chord.client.places()] {
+    for places in [chord.teams.window_places(), chord.client.places()] {
         let asked = chord.teams.read_command(typed, places)
         out.push(listed_texts(match asked {
             .List => ["list"],
@@ -100,7 +100,7 @@ priv fn of_shown(given: std.json.DocNode) -> Vec<str> {
     }
     let running = chord.client.ShownRun { name: run.clone(), file: file.clone(), job: given_text(given, "job"), since: given_ms(given, "since"), open: open.clone() }
     let out: Vec<str> = [chord.client.team_text(name, file, team), chord.client.run_text(running, team, given_ms(given, "now")), chord.client.started_words(name, run, maybe_text(given, "note"))]
-    for places in [chord.ui.team_places(), chord.client.places()] {
+    for places in [chord.teams.window_places(), chord.client.places()] {
         out.push(chord.teams.stopped_words(run, open, places))
         out.push(chord.teams.no_run_words(run, places))
     }

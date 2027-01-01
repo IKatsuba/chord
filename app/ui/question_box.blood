@@ -283,7 +283,7 @@ priv fn Answers.lay_note(mut a: Answers, mut r: cellkit.Rows, lead: cellkit.Styl
     if a.notes[at].is_empty() {
         let line = lead.clone()
         // The grey of an empty text area in every theme, as in the Dart app.
-        line.push(empty, .{ foreground: tui.Color.hex(0x666666) })
+        line.push(empty, .{ foreground: ui.tokens.PackedColor.hex(0x666666) })
         dotted(mut r, line, width + 7)
     } else {
         let line = lead.clone()

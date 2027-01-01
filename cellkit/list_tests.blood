@@ -439,12 +439,12 @@ test "a block of code is brought into view only if it is not all there, and the 
 }
 
 test "the frame of a lit block is drawn in its style, a bold [copy] with it, and the code as ever" {
-    let accent = tui.Style { foreground: tui.Color.palette(3) }
+    let accent = tui.Style { foreground: ui.tokens.PackedColor.palette(3) }
     let l = List.new()
     said_in(mut l, ["```ts\na│b\n```", "> ```ts\n> c\n> ```"], 9)
     for (id, want) in [(1u64, "┌─ ts ─[copy]─┐││└─────────────┘"), (2, "┌─ ts ─┐││└──────┘")] {
         let g = terminal.new_grid(30, 9)
-        l.paint(mut g, ui.tokens.Area.new(0, 0, 30, 9), tui.Color {}, .Some(Lit { of: CodeId { id, nth: 0 }, style: accent }))
+        l.paint(mut g, ui.tokens.Area.new(0, 0, 30, 9), ui.tokens.PackedColor.default(), .Some(Lit { of: CodeId { id, nth: 0 }, style: accent }))
         let (lit, bold) = ("", "")
         for y in 0..9 {
             for x in 0..30 {

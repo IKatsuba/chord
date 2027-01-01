@@ -28,10 +28,10 @@ priv fn dial(port: u16) -> Wire needs { std.sys.Net } {
     }
 }
 
-priv fn Wire.hang_up(w: Wire) needs { std.sys.Net } { std.sys.Net.close_quiet(std.os.from_raw(w.fd)) }
+priv fn Wire.hang_up(w: Wire) needs { std.os.Libc, std.sys.Net } { std.sys.Net.close_quiet(std.os.from_raw(w.fd)) }
 
 /// Whether more came; none does once the connection is over.
-priv fn Wire.more(w: Wire, mut got: std.bytes.Bytes) -> bool needs { std.sys.Net } {
+priv fn Wire.more(w: Wire, mut got: std.bytes.Bytes) -> bool needs { std.os.Libc, std.sys.Net } {
     let fd = std.os.from_raw(w.fd)
     let count = std.sys.Net.recv(fd, mut got) catch { std.sys.IoError { .. } => 0u64 }
     let _ = std.os.into_raw(move fd)
@@ -39,7 +39,7 @@ priv fn Wire.more(w: Wire, mut got: std.bytes.Bytes) -> bool needs { std.sys.Net
 }
 
 /// A request as an agent sends it.
-priv fn Wire.put(w: Wire, token: str, session: str, body: str, method: str = "POST") needs { std.sys.Net } {
+priv fn Wire.put(w: Wire, token: str, session: str, body: str, method: str = "POST") needs { std.os.Libc, std.sys.Net } {
     let its = if session.is_empty() { "" } else { "mcp-session-id: $session\r\n" }
     let text = "$method /mcp HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer $token\r\n${its}accept: application/json, text/event-stream\r\ncontent-type: application/json\r\ncontent-length: ${body.len()}\r\n\r\n$body"
     let fd = std.os.from_raw(w.fd)
@@ -48,7 +48,7 @@ priv fn Wire.put(w: Wire, token: str, session: str, body: str, method: str = "PO
 }
 
 /// What comes until one of the ends, or until the connection is over.
-priv fn Wire.read(w: Wire, ends: Vec<str> = ["\r\n0\r\n\r\n", "content-length: 0\r\n\r\n"]) -> str needs { std.sys.Net } {
+priv fn Wire.read(w: Wire, ends: Vec<str> = ["\r\n0\r\n\r\n", "content-length: 0\r\n\r\n"]) -> str needs { std.os.Libc, std.sys.Net } {
     let got = std.bytes.Bytes.new()
     loop {
         let text = std.text.from_utf8_lossy(got.view_of())
@@ -63,7 +63,7 @@ const PONG: str = r#""id":9,"result":{}"#
 const CLOSES: str = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"close_agent","arguments":{"to":"ann"}}}"#
 
 /// A session opened on this connection, ready to be asked.
-priv fn Wire.opened(w: Wire, token: str) -> str needs { std.sys.Net } {
+priv fn Wire.opened(w: Wire, token: str) -> str needs { std.os.Libc, std.sys.Net } {
     w.put(token, "", HELLO)
     let said = w.read()
     let at = said.find("mcp-session-id: ") ?? return "none: $said"
@@ -132,7 +132,7 @@ test "server thread: the names it makes, of sessions and tokens, are v4 ids that
 }
 
 test "server thread: an agent is known from its first request on, however busy the thread is" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let refused: u64 = 0
         let (wrong, _) = attended() { link, port, mut callers, mut _ =>
             let (_, token) = admitted(mut callers, link)
@@ -164,7 +164,7 @@ test "server thread: an agent is known from its first request on, however busy t
 }
 
 test "server thread: a call that was handed out is not begun once its launch is over, and its connection ends without an answer" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let (wrong, _) = attended() { link, port, mut callers, mut wrong =>
             let (mine, token) = admitted(mut callers, link)
             let (other, others) = admitted(mut callers, link)
@@ -198,7 +198,7 @@ test "server thread: a call that was handed out is not begun once its launch is 
 }
 
 test "server thread: an answer to a call whose connection is gone goes to no other, whatever its id" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let (wrong, _) = attended() { link, port, mut callers, mut wrong =>
             let (_, token) = admitted(mut callers, link)
             let w = dial(port)
@@ -230,7 +230,7 @@ test "server thread: an answer to a call whose connection is gone goes to no oth
 
 @tag("clock")
 test "server thread: main leaves at once, whatever calls are open, whoever does not read and however much main has not heard" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let at: u16 = 0
         let open: Vec<Wire> = []
         let (wrong, ms) = attended() { link, port, mut callers, mut wrong =>
@@ -262,7 +262,7 @@ test "server thread: main leaves at once, whatever calls are open, whoever does 
 }
 
 test "server thread: a large answer comes whole to a client that reads it late" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let (wrong, _) = attended() { link, port, mut callers, mut wrong =>
             let (_, token) = admitted(mut callers, link)
             let w = dial(port)
@@ -286,7 +286,7 @@ test "server thread: a large answer comes whole to a client that reads it late" 
 
 @tag("clock")
 test "server thread: main that leaves before the server listens waits for nothing" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let from = std.sys.Clock.now()
         for is_opened in [false, true] {
             let link = Link.open()
@@ -305,7 +305,7 @@ test "server thread: main that leaves before the server listens waits for nothin
 /// Only the launch's end keeps main from beginning a call. Even a withdrawn
 /// one has been handed out, but its result must never reach another id 7.
 test "server thread: the connection, session or launch ends before main takes the call" {
-    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
         let (wrong, _) = attended() { link, port, mut callers, mut wrong =>
             for how in ["cancel", "delete", "hang up", "revoke", "after start"] {
                 for late in [false, true] {

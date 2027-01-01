@@ -17,7 +17,7 @@ issue.
 ## Running chord from source
 
 On an Apple silicon Mac, use [Blood](https://github.com/anomalyco/blood)
-0.0.25. Build from the repository root.
+0.0.29. Build from the repository root.
 
 ```sh
 git clone https://github.com/IKatsuba/chord.git

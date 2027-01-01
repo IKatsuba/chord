@@ -17,7 +17,7 @@ test "a thousand coloured additions keep their own style and leave the next push
     assert s.spans.len() == 1000
     for i in 0..1000 {
         let colour = s.spans[i].style.foreground
-        if i % 2 == 0 { assert colour == tui.Color.ansi(1) } else { assert colour.is_default() }
+        if i % 2 == 0 { assert colour == ui.tokens.PackedColor.ansi(1) } else { assert colour.is_default() }
     }
     for width in [120u64, 80, 1, 200, 120] {
         let r = Rows {}

@@ -6,8 +6,8 @@ priv struct Coloured { text: str, under: u64, widths: Vec<u64> }
 priv fn under_of(n: u64) -> tui.Style {
     match n {
         1 => .{ dim: true },
-        2 => .{ foreground: tui.Color.ansi(6), bold: true },
-        3 => .{ background: tui.Color.rgb(1, 2, 3), underline: true },
+        2 => .{ foreground: ui.tokens.PackedColor.ansi(6), bold: true },
+        3 => .{ background: ui.tokens.PackedColor.rgb(1, 2, 3), underline: true },
         _ => .{},
     }
 }
@@ -76,8 +76,8 @@ priv fn pen_name(st: tui.Style) -> str {
     out
 }
 
-priv fn colour_name(c: tui.Color) -> str {
-    match c.to_term() {
+priv fn colour_name(c: ui.tokens.PackedColor) -> str {
+    match terminal.unpack_color(c.raw()) {
         .Default => "-",
         .Ansi { idx } => "$idx",
         .Palette { idx } => "$idx",

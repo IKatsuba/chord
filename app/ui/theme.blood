@@ -147,7 +147,7 @@ priv fn Themes.framed(mut t: Themes, current: str, ground: Ground, is_plain: boo
     let sample_y = if listed > 0 { list_y + listed + 1 } else { list_y }
     let hint_y = if has_sample { sample_y + sample.len() + 1 } else { sample_y }
     let out = Framed { width: cols, height: std.num.min(hint_y + hint.len() + 1, above) }
-    out.plate(box_rows(cols, out.height, if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }), 0, 0, out.height, cols)
+    out.plate(box_rows(cols, out.height, if look.permission.foreground == (ui.tokens.PackedColor.default()) { look.dim } else { look.permission }), 0, 0, out.height, cols)
     let end = out.height.saturating_sub(1)
     let words_y = 1 + title.len()
     out.plate(move title, 2, 1, end, inside)

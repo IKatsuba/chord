@@ -41,7 +41,7 @@ If signing fails, stop and report it. Never push or publish.
 
 ## Build
 
-Run from the repository root with Blood 0.0.25 on an Apple silicon Mac.
+Run from the repository root with Blood 0.0.29 on an Apple silicon Mac.
 See `targets()` in `tool/dev/targets.blood` for the minimum system versions.
 `build` and `pack` refuse binaries that require a newer system.
 
@@ -64,6 +64,10 @@ blood build chord.main -o build/chord
 blood build fake.main -o build/chord-fake
 blood check && blood lint             # when the unit is finished
 ```
+
+After a manifest change, build each entry because `blood check` and `blood lint`
+miss the build failure when a package others depend on holds an entry that
+needs system access.
 
 Run the project's `dev` CLI with `blood run dev.main -- <command>`.
 
@@ -590,7 +594,7 @@ core/session/         session state and events
 core/telling/         terminal notifications
 core/transcript/      transcript entries
 app/                  running sessions, teams and tasks
-app/main.blood        entry and exit status
+app/main.blood        shared command line and exit status
 app/cli/              arguments and help
 app/host/             processes, keeper, files and terminal
 app/host/gating.blood the window waits for a Linux start
@@ -616,7 +620,9 @@ site/recording_page.blood one recording, its bar and buttons
 site/recordings/      ten sessions at three sizes each
 site/tool/            build, preview and browser checks
 site/web/             page and script for wterm and Wasm
-tool/dev/             run chord from source and publish releases
+tool/chord/           chord.main entry for source builds
+tool/command/         dev.main entry for the project CLI
+tool/dev/             commands to run chord from source and publish releases
 tool/ending/          keeper exit fixture
 tool/fake/            chord with scripted agents and fixture limits
 tool/gating/          Linux gate probe

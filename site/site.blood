@@ -450,13 +450,13 @@ pub fn Site.paint(s: Site, mut g: terminal.Grid) {
     let foot = cellkit.Rows {}
     if s.is_phone() { key_row().end(mut foot) }
     // On a wide window the row has a ground of its own; a phone's stands under the row of keys.
-    foot.text(s.help(), cols, .{}, .{}, .{ wrap: .None, cut: .End, fill: if s.is_phone() { tui.Color {} } else { colour(BAR) } })
+    foot.text(s.help(), cols, .{}, .{}, .{ wrap: .None, cut: .End, fill: if s.is_phone() { ui.tokens.PackedColor.default() } else { colour(BAR) } })
     lay(foot, mut g, s.rows.saturating_sub(foot.len()), cols)
 }
 
 /// Draws rows over all that stands there.
 priv fn lay(rows: cellkit.Rows, mut g: terminal.Grid, y: u64, width: u64) {
-    terminal.fill_rect(mut g, terminal.rect(0, y, width, rows.len()), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    terminal.fill_rect(mut g, terminal.rect(0, y, width, rows.len()), std.text.Char(32), tui.to_term_style(ui.tokens.PackedColor.default(), ui.tokens.PackedColor.default(), 0))
     for i in 0..rows.len() { rows.paint(mut g, i, 0, y + i, width) }
 }
 

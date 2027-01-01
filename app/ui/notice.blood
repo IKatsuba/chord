@@ -65,7 +65,7 @@ priv fn notice_box(answers: cellkit.Choices, leave: str, look: Look, cols: u64, 
 
     let out = Framed { width: cols, height: std.num.min(fixed + shown, above) }
     let end = out.height.saturating_sub(1)
-    out.plate(box_rows(cols, out.height, if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }), 0, 0, out.height, cols)
+    out.plate(box_rows(cols, out.height, if look.permission.foreground == (ui.tokens.PackedColor.default()) { look.dim } else { look.permission }), 0, 0, out.height, cols)
     let width = cols.saturating_sub(4)
     out.plate(move title, 2, 1, end, width)
     out.plate(move body, 2, 2, std.num.min(2 + shown, end), width)

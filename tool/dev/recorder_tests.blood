@@ -31,9 +31,9 @@ layer Recorder: Programs, Calls needs { Answers, std.sys.Fs } {
 layer Saying(text: str): Answers { fn to(_call: Call) -> Answer { says(text) } }
 
 test "places: only the very words of blood tell its version" {
-    for (word, is_one) in [("blood 0.0.25\n", true), ("blood\n0.0.25", false), (" blood 0.0.25", false), ("blood  0.0.25", false), ("blood ", false), ("bloods 1", false), ("", false)] {
+    for (word, is_one) in [("blood 0.0.29\n", true), ("blood\n0.0.29", false), (" blood 0.0.29", false), ("blood  0.0.29", false), ("blood ", false), ("bloods 1", false), ("", false)] {
         let version = try { version_in(word)? } catch { Refused { why } => why.clone() }
-        assert version == if is_one { "0.0.25" } else { "blood does not say its version" }
+        assert version == if is_one { "0.0.29" } else { "blood does not say its version" }
     }
     provide { std.sys.Host, Saying("blood 1.2.3 (of it)\n"), Recorder } {
         let at = Places.here()?

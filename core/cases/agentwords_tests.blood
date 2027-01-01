@@ -50,7 +50,7 @@ priv fn say_agents(t: chord.transcript.Transcript, given: std.json.DocNode, mut 
             let it = widths.elems()
             while it.next(widths) is .Some(one) {
                 let width = one.as_u64() ?? 0
-                for row in chord.words.group_row(a, width, { s => cellkit.width.cells(s) }) {
+                for row in chord.words.group_row(a, width, { s => cells.across(cells.stripped(s)) }) {
                     out.push("   $width")
                     for p in row {
                         let ink = match p.ink { .Bold => "bold", .Dim => "dim", .Plain => "plain" }

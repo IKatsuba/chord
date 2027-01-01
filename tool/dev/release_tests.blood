@@ -35,7 +35,7 @@ layer Mac(opt: str, broken: str): Answers {
         if !broken.is_empty() && line_of(call).starts_with(broken) { return Answer { ended: Ended { exit: .Code { code: 1 }, err: "broken\n" } } }
         let last = call.args[call.args.len() - 1].clone()
         match call.program {
-            "blood" => if last == "--version" { says("blood 0.0.25\n") } else { Answer { makes: [(last.clone(), "binary of ${call.args[5]}")] } },
+            "blood" => if last == "--version" { says("blood 0.0.29\n") } else { Answer { makes: [(last.clone(), "binary of ${call.args[5]}")] } },
             "deno" => Answer { makes: [("build/linux-${if call.args[5] == "cross" { "x64" } else { "arm64" }}/release", "binary of ${call.args[5]}")] },
             "brew" => says("$opt\n"),
             "/usr/bin/which" => says("$opt/npm/bin/$last\n"),
@@ -93,7 +93,7 @@ priv fn run_in(box: str, stages: [Stage], has_npm: bool, broken: str) -> Run nee
 
 /// A copy of the tree with what the stages read, and lld and npm beside it.
 priv fn made_in(box: str) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, Refused } {
-    let at = Places { root: ".", version: "0.0.25", toolchain: "${std.sys.Env.var("HOME") ?? ""}/.blood/toolchains/v0.0.25", packages: packages_in()? }
+    let at = Places { root: ".", version: "0.0.29", toolchain: "${std.sys.Env.var("HOME") ?? ""}/.blood/toolchains/v0.0.29", packages: packages_in()? }
     let _ = laid_out(at, box)?
     std.sys.Fs.make_dir_all("$box/tmp")?
     for file in ["LICENSE", "README.md", "tool/notices.json"] { copied(file, "$box/chord/$file")? }

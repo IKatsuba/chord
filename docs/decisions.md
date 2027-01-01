@@ -7784,3 +7784,39 @@ On 31 December 2026 the owner took Claude and Codex limits on Linux into
 - **What was not checked.** No signed-in `claude` or `codex` was started on
   Linux, and nothing ran on a real x64 machine. README and the guide say so
   until the owner has tried the real programs there.
+
+## CHD-874, ship: the move to Blood 0.0.29
+
+We updated the locked packages from 0.0.25. Chord's behaviour, keys, saved
+answers and saved screens stay as they were. `blood rewrite` ran once, from
+0.0.25 to 0.0.29, as each step on the way refuses names that a later version
+renames. Its 231 notes by method name alone were not applied.
+
+- **TLS** now needs a provider. `chord upgrade` is the only user of it, and
+  takes `tls.Unaudited`, Blood's own, which is what it ran on before.
+  `tls.awslc` would add an outside library to the binary. It is provided
+  once for an exchange, redirects included, in `app/upgrading/registry.blood`.
+  A connection that does not come to TLS is given back, and we close it.
+- **Two entries moved.** Blood gives an entry nothing of the system when
+  other packages depend on its package. `chord.main` is now in `tool/chord`
+  and `dev.main` in `tool/command`. The commands are the same. Only building
+  an entry shows this fault. `blood check` and `blood lint` stay clean.
+- **A package must be declared to be named.** `core` may not name `chord.ui`,
+  even in a test, so the words on where the window shows runs of teams moved
+  to `core`.
+- **Whole numbers beyond 64 bits** in a team file stay numbers, by main's
+  decision. `yaml` no longer reads a plain integer as a float, which would
+  have made text of them. `core/yaml_value.blood` checks for the digits itself.
+- **A line feed** is ctrl+j to the decoder too, so `cellkit/input.blood` no
+  longer rewrites it. A test holds Enter, ctrl+j and alt with either, from
+  terminals with and without kitty's keys and in a paste.
+- **`{ CONST }` in a pattern** always binds a new name and the compiler says
+  nothing. None of some 3,700 struct and variant patterns meant the constant.
+- **Colours from 16 up** come back from `terminal.pack_color` as the palette's,
+  also where `terminal.ansi` made them. Chord asks `ansi` for the first 16
+  alone, so nothing on screen changed. A test helper did ask for more.
+- **`addchdir_np` keeps its binding of ours.** On Linux `actions_dir` still
+  makes the compiler refuse each test that provides `Kernel.Live`.
+
+Of the three issues CHD-844 names, #363 is fixed. #388 and #459 are open.
+No copy in the code says that it was made for #363, so none was removed.

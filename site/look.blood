@@ -15,7 +15,7 @@ const RAISED: u32 = 0x171614
 /// The ground of the help row.
 const BAR: u32 = 0x141312
 
-fn colour(hex: u32) -> tui.Color { tui.Color.hex(hex) }
+fn colour(hex: u32) -> ui.tokens.PackedColor { ui.tokens.PackedColor.hex(hex) }
 
 fn strong() -> tui.Style { tui.Style { bold: true } }
 fn accent() -> tui.Style { tui.Style { foreground: colour(ACCENT) } }

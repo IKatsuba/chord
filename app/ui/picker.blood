@@ -279,7 +279,7 @@ fn Picker.framed(mut p: Picker, page: Page, keys: Keys, look: Look, cols: u64, r
     // Without a list it is as wide as its widest row, also where that is cut away.
     let widest = if listed > 0 { inside } else { std.num.max(widest_of(body), std.num.max(widest_of(title), widest_of(foot))) }
     out.width = std.num.min(std.num.min(widest, inside) + 4, cols)
-    let edge = if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }
+    let edge = if look.permission.foreground == (ui.tokens.PackedColor.default()) { look.dim } else { look.permission }
     out.plate(box_rows(out.width, out.height, edge), 0, 0, out.height, out.width)
     let across = std.num.min(inside, out.width.saturating_sub(4))
     let end = out.height.saturating_sub(1)

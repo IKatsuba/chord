@@ -150,7 +150,7 @@ by Apple.
 chord starts agents through `npx`, `uvx` or their own CLI; sign in to
 Claude Code, Codex or Gemini as you normally would.
 
-Build from source on an Apple silicon Mac with Blood 0.0.25.
+Build from source on an Apple silicon Mac with Blood 0.0.29.
 
 ```sh
 git clone https://github.com/IKatsuba/chord.git

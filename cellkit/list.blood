@@ -536,7 +536,7 @@ priv fn List.went(mut l: List) {
 
 /// Draws what was laid out into `area`, what is selected on `ink`, or in reverse where that is unset, and the frame of the block
 /// that is `lit` in its style. The marks in `rest` are dim.
-pub fn List.paint(l: List, mut g: terminal.Grid, area: ui.tokens.Area, ink: tui.Color = tui.Color {}, lit: Option<Lit> = .None, rest: Rest = Rest { of: [], style: tui.Style {} }) {
+pub fn List.paint(l: List, mut g: terminal.Grid, area: ui.tokens.Area, ink: ui.tokens.PackedColor = ui.tokens.PackedColor.default(), lit: Option<Lit> = .None, rest: Rest = Rest { of: [], style: tui.Style {} }) {
     let .Some(top) = l.laid else { return }
     let room = std.num.min(area.h.to_u64(), l.view)
     let y: u64 = 0
@@ -590,7 +590,7 @@ pub fn List.surround(mut l: List, move outside: Vec<Outside>, move covers: Vec<C
 }
 
 /// What is selected on row `row` of the block `id` outside the list, of which `r` are the rows, for `Rows.paint`.
-pub fn List.pick(l: List, id: u64, r: Rows, row: u64, ink: tui.Color = tui.Color {}) -> Pick {
+pub fn List.pick(l: List, id: u64, r: Rows, row: u64, ink: ui.tokens.PackedColor = ui.tokens.PackedColor.default()) -> Pick {
     let pick = Pick { ink }
     let .Some(p) = part_of(r, row) else { return pick }
     for s in l.leases { if s.id == OUT + id && s.at >= OUT && s.part == p { pick.range = bytes_of(r, s) } }

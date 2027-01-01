@@ -55,7 +55,7 @@ Downloaded binaries are replaced by a checked release archive;
 itself. A source build gets pull-and-recompile instructions.
 
 Build from source on an Apple silicon Mac with
-[Blood](https://github.com/anomalyco/blood) 0.0.25.
+[Blood](https://github.com/anomalyco/blood) 0.0.29.
 
 ```sh
 git clone https://github.com/IKatsuba/chord.git

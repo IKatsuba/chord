@@ -8,7 +8,7 @@ priv struct Laid { parts: Vec<Part>, widths: Vec<u64> }
 
 priv const UNDER: u8 = terminal.ANSI_GREEN
 
-priv fn ink(idx: u8) -> tui.Color { tui.Color { raw: terminal.pack_color(terminal.ansi(idx)) } }
+priv fn ink(idx: u8) -> ui.tokens.PackedColor { ui.tokens.PackedColor.from_raw(terminal.pack_color(terminal.ansi(idx))) }
 
 priv fn style_at(n: u64) -> tui.Style {
     match n {

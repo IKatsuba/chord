@@ -9,7 +9,7 @@ priv fn offers_named(names: [str]) -> Vec<Offer> {
 /// The list as it looks in `width` cells, without its styles, the lit one with a `>` before it.
 priv fn offers_seen(o: Offers, width: u64) -> Vec<str> {
     let g = terminal.new_grid(width, o.height() + 1)
-    terminal.fill_rect(mut g, terminal.rect(0, 0, g.cols, g.rows), std.text.Char(35), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    terminal.fill_rect(mut g, terminal.rect(0, 0, g.cols, g.rows), std.text.Char(35), tui.to_term_style(ui.tokens.PackedColor.default(), ui.tokens.PackedColor.default(), 0))
     o.paint(mut g, 0, 0, width, "/", tui.Style { dim: true }, tui.Style { bold: true })
     let out: Vec<str> = []
     for y in 0..g.rows {

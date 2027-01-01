@@ -12,6 +12,11 @@ pub struct Places {
     pub no_run: str
 }
 
+/// Where the window shows runs, for what `/team` says.
+pub fn window_places() -> Places {
+    Places { which_run: "Which run? The list under the prompt names them", closed_lead: "/resume lists it", closed_run: "/resume lists them", no_run: "the list under the prompt names them" }
+}
+
 /// What `/team` was asked, or why it cannot be read.
 @derive(Eq, Show)
 pub enum Command { List, New { words: str }, Show { name: str }, Run { name: str, job: str }, Stop { name: str }, Fault { why: str } }

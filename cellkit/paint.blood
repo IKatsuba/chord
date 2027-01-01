@@ -9,7 +9,7 @@ pub fn Range.is_empty(s: Range) -> bool { s.from >= s.to }
 
 /// What is selected of a row and how it shows: on `ink`, or in reverse where that is unset.
 @derive(Copy, Eq)
-pub struct Pick { pub range: Range = Range {}, pub ink: tui.Color = tui.Color {} }
+pub struct Pick { pub range: Range = Range {}, pub ink: ui.tokens.PackedColor = ui.tokens.PackedColor.default() }
 
 /// A block of code whose frame is drawn in `style`, and in it its buttons bold.
 @derive(Copy, Eq)
@@ -79,7 +79,7 @@ fn Rows.paint_lit(r: Rows, mut g: terminal.Grid, row: u64, x: u64, y: u64, width
     let inner = std.num.min(x + width.saturating_sub(line.inset.to_u64()), g.cols)
     let tinted = x + line.fill_from.to_u64()
     if !line.fill.is_default() && tinted < end {
-        terminal.fill_rect(mut g, terminal.rect(tinted, y, end - tinted, 1), std.text.Char(32), tui.to_term_style(tui.Color {}, line.fill, 0))
+        terminal.fill_rect(mut g, terminal.rect(tinted, y, end - tinted, 1), std.text.Char(32), tui.to_term_style(ui.tokens.PackedColor.default(), line.fill, 0))
     }
     let a: Vec<u64> = []
     let b: Vec<u64> = []
@@ -126,7 +126,7 @@ priv fn lanes_of(st: tui.Style) -> Pen {
     Pen { attr: s.attr, fg: s.fg, bg: s.bg }
 }
 
-priv fn picked_style(st: tui.Style, ink: tui.Color) -> tui.Style {
+priv fn picked_style(st: tui.Style, ink: ui.tokens.PackedColor) -> tui.Style {
     let s = st
     if ink.is_default() {
         s.attributes = s.resolved_attributes() ^ ui.tokens.ATTR_REVERSE

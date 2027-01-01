@@ -5,9 +5,9 @@ const QA: str = "/tmp/chord-qa"
 const FAKE: str = "/tmp/chord-fake"
 
 /// Whose a file is, or a link itself where the path is one.
-service Owners { fn owner(path: str) -> u32 fails { std.sys.IoError } }
+pub service Owners { fn owner(path: str) -> u32 fails { std.sys.IoError } }
 
-layer Owners.Live: Owners needs { std.os.Libc } {
+pub layer Owners.Live: Owners needs { std.os.Libc } {
     fn owner(path: str) -> u32 fails { std.sys.IoError } { std.sys.stat_uid(std.os.lstat(path) catch { std.os.Errno { code } => fail std.sys.io_of(code, path) }) }
 }
 

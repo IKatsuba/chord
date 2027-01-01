@@ -1,0 +1,11 @@
+/// chord from source: `blood build chord.main -o build/chord`. `app` cannot hold this entry: Blood gives none of the system to the `main` of a package that
+/// others depend on.
+Package {
+    name: "chord_source"
+    version: "0.1.0"
+    entry: "chord.main"
+    deps: [
+        Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

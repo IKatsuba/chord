@@ -40,7 +40,7 @@ fn Asker.called(a: Asker) -> str { if a.name is .Some(name) { if a.run.is_empty(
 fn Asker.put(a: Asker, mut line: cellkit.Styled, base: tui.Style, look: Look) -> bool {
     let .Some(name) = a.name else { return false }
     let style = bold(base)
-    let (own, plain) = (look.agent(a.colour).foreground, tui.Color {})
+    let (own, plain) = (look.agent(a.colour).foreground, ui.tokens.PackedColor.default())
     if own != plain { style.foreground = own }
     line.push(chord.json.plain(name), style)
     if !a.run.is_empty() { line.push(" · ${chord.json.plain(a.run)}", .{ foreground: base.foreground, dim: true }) }

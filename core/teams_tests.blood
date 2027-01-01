@@ -42,3 +42,11 @@ test "teams: a file is a team's by its ending" {
     assert named_by("bugfix.md") == .Some("bugfix") && named_by("a.b.md") == .Some("a.b")
     for other in [".md", "md", "bugfix.txt", "bugfix.MD", ""] { assert named_by(other).is_none() }
 }
+
+test "teams: a whole number is a number however long it is, and no text" {
+    for role in ["7", "-9223372036854775809", "18446744073709551616", "123456789012345678901234567890"] {
+        let why = problem_of(file_with(ONE.replace("role: r", "role: $role")))
+        assert why != "" && why == problem_of(file_with(ONE.replace("role: r", "role: 7")))
+        assert problem_of(file_with(ONE.replace("role: r", "role: \"$role\""))) == ""
+    }
+}

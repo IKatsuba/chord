@@ -1,0 +1,11 @@
+/// The project's own command: `blood run dev.main -- --help`. `tool/dev` cannot hold this entry, as `walling` depends on it: Blood gives none of the system
+/// to the `main` of a package that others depend on.
+Package {
+    name: "dev_command"
+    version: "0.1.0"
+    entry: "dev.main"
+    deps: [
+        Dep { name: "dev", source: .Path { path: "../dev" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+    ]
+    ffi: Ffi {}
+}

@@ -1189,14 +1189,15 @@ back to its own effort.
 **Check the mode when your client asks to allow `open_agent`.** Allowing
 it permanently gives up that chance to see what the caller chose.
 
-If an agent asks permission, chord sends its choices through MCP
-elicitation. With no call waiting for that agent, chord holds the question.
+Permission requests use MCP form elicitation. Without it, chord refuses
+immediately and says why. Otherwise, if no call is waiting for the agent,
+chord holds the question.
 `list_sessions` shows `waiting`. Use `read_reply` to bring up the question.
 If it returns unread replies first, call it again. While the question is
 open, chord pauses the 50-second wait. Your client may still time out.
 
-Only an answer choosing an offered option counts. If the client can't ask,
-declines, sends an invalid answer or leaves the question open for 10 minutes,
+Only an offered choice counts. If the client declines, sends an invalid
+answer or leaves the question open for 10 minutes,
 chord refuses and tells the caller why. A client's policy or hook can answer
 for you. chord can't tell who answered. Forms and HTTP or HTTPS links also
 need client support.
@@ -1208,8 +1209,8 @@ disconnects. A new connection starts empty. Use `/resume` in the window
 to reopen a recorded session.
 
 The client has no tools for teams, tasks, monitors, settings or clearing
-a session. Agents it opens can still use chord's own tools, including
-opening children and running teams.
+a session. Agents can still open children and run teams if they support
+MCP over HTTP and their settings allow chord's own server.
 
 To prevent loops, `chord mcp` refuses `open_agent` if `CHORD_MCP_DEPTH`
 is set or it sees another `chord mcp` among its parent processes. The

@@ -7870,3 +7870,25 @@ an answer that held a reply, and the model never sees it.
 - So no session id is given twice in the life of a `chord mcp`, and an agent
   that failed is kept for a while after its end was told. A late word of the
   client must not reach another agent.
+
+## CHD-876, ship: who decides what in `chord mcp`
+
+- **Permissions are the person's**, by the owner's word of 1 January 2027.
+  Where a call names no mode, the settings for that agent hold, as in the
+  window. There is no read-only default and no cap. chord cannot tell
+  whether the person asked for the mode a caller names. Only the client's
+  own prompt for the call shows it.
+- **A request beyond the mode** goes to the person by elicitation, or is
+  refused and told. It waits for a call to that agent: the 2025 versions of
+  MCP neither forbid nor promise one outside a call, and we found no word
+  that Claude Code or Codex shows it there.
+- **A call waits 50 s.** Codex documents a limit of 60 s for a tool, the
+  shortest we found. The time stands still while the person is asked.
+- **A cancel ends the wait alone.** Clients cancel also where they only lose
+  patience, and the turn has cost money by then. `close_agent` stops it.
+- **The name `chord-mcp`** is advised for the client's own configuration.
+  codex-acp 2.16.1 leaves out a server it is given under a name that Codex's
+  configuration has, and chord gives its own as `chord`.
+- **The guard looks at the parents too**, as Codex starts an MCP server with
+  a few variables of its environment. Only `open_agent` is refused below
+  another `chord mcp`, so that the agent is told why.

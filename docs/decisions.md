@@ -7812,6 +7812,9 @@ renames. Its 231 notes by method name alone were not applied.
   terminals with and without kitty's keys and in a paste.
 - **`{ CONST }` in a pattern** always binds a new name and the compiler says
   nothing. None of some 3,700 struct and variant patterns meant the constant.
+- **Colours from 16 up** come back from `terminal.pack_color` as the palette's,
+  also where `terminal.ansi` made them. Chord asks `ansi` for the first 16
+  alone, so nothing on screen changed. A test helper did ask for more.
 - **`addchdir_np` keeps its binding of ours.** On Linux `actions_dir` still
   makes the compiler refuse each test that provides `Kernel.Live`.
 

@@ -6,7 +6,7 @@ fn attend_mcp(link: chord.host.Link, called: chord.cli.Serving, said: Vec<chord.
     let serving = called.clone()
     let front = chord.app.Front.new(chord.host.Environment.now(), is_below)
     if serving.wait_ms() is .Some(ms) { front.wait_ms = ms }
-    for each in said { if each is .Err { text } { link.ask(.Note { text: chord.json.plain(text) }) } }
+    for each in said { if each is .Err { text } { link.ask(noted(if text.ends_with("\n") { text[..text.len() - 1].clone() } else { text.clone() })) } }
     let why: Option<chord.host.Why> = .None
     let is_told = false
     let is_done = false
@@ -17,7 +17,7 @@ fn attend_mcp(link: chord.host.Link, called: chord.cli.Serving, said: Vec<chord.
         .Listens { callers } => {
             front.server.callers = move callers
             let (starts, lines) = serving.home()
-            for line in lines { link.ask(.Note { text: "${chord.json.plain(line)}\n" }) }
+            for line in lines { link.ask(noted(line)) }
             front.begin(move starts, now())
         },
         .Deaf { fault } => {
@@ -58,6 +58,9 @@ fn attend_mcp(link: chord.host.Link, called: chord.cli.Serving, said: Vec<chord.
     link.ask(.Flushed { has_failed: front.server.has_failed })
 }
 
+/// A line for stderr. An agent and a folder have words in some: no terminal obeys them, and none of them begins a line.
+priv fn noted(line: str) -> chord.host.ToIo { .Note { text: "${chord.app.on_a_line(chord.json.plain(line))}\n" } }
+
 priv fn follow_mcp(told: chord.host.FromIo, mut front: chord.app.Front, is_leaving: bool) -> Option<chord.host.Why> needs { std.sys.Clock } {
     match told {
         // A client that is left hears no more answers than those it has by now.
@@ -81,7 +84,7 @@ priv fn place_mcp(link: chord.host.Link, mut front: chord.app.Front, mut serving
     while !front.server.looks.is_empty() {
         for look in std.mem.replace(mut front.server.looks, []) {
             let chord.cli.Placed { lines, spec, starts } = placed_at(mut serving, look)
-            for line in lines { link.ask(.Note { text: "${chord.json.plain(line)}\n" }) }
+            for line in lines { link.ask(noted(line)) }
             front.placed(look.ask, move spec, now(), move starts)
         }
     }
@@ -91,5 +94,6 @@ priv fn hand_on_mcp(link: chord.host.Link, mut front: chord.app.Front, mut servi
     place_mcp(link, mut front, mut serving)
     front.turn_limits(now())
     for line in std.mem.replace(mut front.out, []) { link.ask(.Say { text: chord.json.plain(line) }) }
+    for line in std.mem.replace(mut front.server.err, []) { link.ask(noted(line)) }
     pass_on(link, mut front.server)
 }

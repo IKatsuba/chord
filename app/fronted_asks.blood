@@ -235,7 +235,7 @@ fn visible(text: str) -> str {
 }
 
 /// The same for what has one line.
-priv fn on_a_line(text: str) -> str { visible(text).replace("\n", "\\u{a}").replace("\t", "\\u{9}") }
+fn on_a_line(text: str) -> str { visible(text).replace("\n", "\\u{a}").replace("\t", "\\u{9}") }
 
 /// What stands below a line of chord's: of more lines each is indented, so that none passes for one of chord's.
 priv fn in_lines(text: str) -> str { if text.contains("\n") { "    ${visible(text).replace("\n", "\n    ")}" } else { on_a_line(text) } }

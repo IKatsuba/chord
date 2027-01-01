@@ -20,17 +20,23 @@ priv fn talks() -> chord.host.FromIo { .Heard { lines: [] } }
 
 priv fn deaf() -> chord.host.FromIo { .NotServing { why: "taken" } }
 
-priv fn attended(told: Vec<Vec<chord.host.FromIo>>, is_mcp: bool = false, is_below: bool = false) -> Said needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.os.Libc } fails { std.sys.IoError } {
+priv fn attended(told: Vec<Vec<chord.host.FromIo>>, is_mcp: bool = false, is_below: bool = false, folder: str = "") -> Said needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.os.Libc } fails { std.sys.IoError } {
     let dir = std.r#test.TempDir.with_prefix("chord-serving-")?
     let root = dir.path().clone()
     defer std.r#test.TempDir.close_quiet(move dir)
-    let outcome = chord.cli.run(chord.cli.Caller { args: if is_mcp { ["mcp", "--agent-command", "stand-in"].to_vec() } else { ["acp", "fake", "--agent-command", "stand-in"].to_vec() }, cwd: root.clone(), home: .Some(root.clone()), xdg: .Some("$root/config"), path: "", columns: .None, stdin_tty: false, stdout_tty: false, is_fake: true })
+    let cwd = if folder.is_empty() { root.clone() } else { "$root/$folder" }
+    if !folder.is_empty() { for each in [cwd.clone(), "$cwd 2"] {
+        std.sys.Fs.make_dir_all("$each/.chord")?
+        std.sys.write_text("$each/.chord/settings.json", "{")?
+        std.sys.write_text("$each/.mcp.json", "{")?
+    } }
+    let outcome = chord.cli.run(chord.cli.Caller { args: if is_mcp { ["mcp", "--agent-command", "stand-in"].to_vec() } else { ["acp", "fake", "--agent-command", "stand-in"].to_vec() }, cwd: cwd.clone(), home: .Some(root.clone()), xdg: .Some("$root/config"), path: "", columns: .None, stdin_tty: false, stdout_tty: false, is_fake: true })
     let said = Said {}
     let .Some(serving) = outcome.serves else { return said }
     let link = chord.host.Link.open()
-    for batch in told { let _ = link.news.try_send(batch.map { each => if !(each is .Heard { .. }) { each.clone() } else if is_mcp { calls_at_once(root) } else { opens_at_once(root) } }) }
+    for batch in told { let _ = link.news.try_send(batch.map { each => if !(each is .Heard { .. }) { each.clone() } else if each is .Heard { lines } && !lines.is_empty() { .Heard { lines: lines.map { line => line.replace("CWD", "${chord.json.encoded("$cwd 2")}") } } } else if is_mcp { calls_at_once(root) } else { opens_at_once(root) } }) }
     for last in [chord.host.FromIo.Done, .Kept] { let _ = link.news.try_send([last.clone()]) }
-    provide { NoLimits } { if is_mcp { attend_mcp(link, serving, [], is_below) } else { attend(link, serving, []) } }
+    provide { NoLimits } { if is_mcp { attend_mcp(link, serving, outcome.said, is_below) } else { attend(link, serving, []) } }
     loop {
         match move link.cmds.try_recv() {
             .Err(_) => break,
@@ -92,6 +98,35 @@ test "serving: a call to chord mcp that waits has its answer where a signal ends
         assert ended.lines.contains("\"id\":2,\"result\"") && ended.lines.contains("chord mcp is closing; no agent can start")
         let long = attended([[.Serving { port: 4321 }], [.Parted { how: .TooLong }]], true)?
         assert long.left == .Some(chord.host.Why.Failure) && long.noted.starts_with("chord: the connection closed: Incoming MCP data exceeds the configured ")
+    }
+}
+
+/// A line of the first agent's of `chord mcp`, before which the lobby has its number.
+priv fn of_agent(body: str) -> chord.host.FromIo { .Lines { proc: 2, lines: ["{\"jsonrpc\":\"2.0\",$body}"] } }
+
+/// What a terminal would obey, and what would turn the order of a line or begin one.
+priv const HOSTILE: str = "a\u{1b}[31mb\rc\u{9b}d\u{202e}e"
+priv const SHOWN: str = "a\\u{1b}[31mb\\u{d}c\\u{9b}d\\u{202e}e"
+
+test "serving: nothing that an agent or a folder says on the stderr of chord mcp is obeyed by a terminal" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let assert .Heard { lines } = calls_at_once("")
+        let call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"open_agent\",\"arguments\":{\"agent\":\"codex\",\"prompt\":\"Look\",\"effort\":\"low\",\"cwd\":CWD}}}"
+        let effort = "\"configOptions\":[{\"id\":\"effort\",\"name\":\"Effort\",\"category\":\"thought_level\",\"type\":\"select\",\"currentValue\":\"high\",\"options\":[{\"value\":\"low\",\"name\":\"Low\"},{\"value\":\"high\",\"name\":\"High\"}]}]"
+        let said = attended([
+            [.Serving { port: 4321 }],
+            [.Heard { lines: [lines[0].clone(), lines[1].clone(), call] }],
+            [of_agent("\"id\":0,\"result\":{\"protocolVersion\":1}")],
+            [of_agent("\"id\":1,\"result\":{\"sessionId\":\"s\",$effort}")],
+            [of_agent("\"id\":2,\"error\":{\"code\":-32000,\"message\":${chord.json.encoded("${HOSTILE}\nchord: forged")}}")],
+            [.Parted { how: .Ended }],
+        ], true, false, HOSTILE)?
+        // Of the folder that chord was called in, of the one that the call names, and of the agent.
+        assert said.noted.contains("/$SHOWN/.chord/settings.json: ") && said.noted.contains("/$SHOWN/.mcp.json: ")
+        assert said.noted.contains("/$SHOWN 2/.chord/settings.json: ") && said.noted.contains("/$SHOWN 2/.mcp.json: ")
+        assert said.noted.contains("chord: Could not start on low effort, named in the call: $SHOWN\\u{a}chord: forged\n")
+        assert said.noted.ends_with("\n") && chord.app.visible(said.noted) == said.noted
+        assert said.noted.trim().split("\n").all({ line => line.starts_with("chord: ") }) && !said.noted.contains("\nchord: forged")
     }
 }
 

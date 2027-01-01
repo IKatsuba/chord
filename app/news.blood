@@ -109,13 +109,14 @@ priv fn App.taken_wipe(mut a: App, session: u64) -> Option<Wiped> {
     .None
 }
 
-/// Why an agent did not start, each part of it a sentence.
-fn unstarted_words(name: str, runtime: str, why: str, pinned: str, words: Option<chord.session.Words>, way: str, sign_in: Option<chord.account.SignIn>) -> str {
+/// Why an agent did not start, each part of it a sentence; with `is_unsent` for whoever gave it a prompt and waits for the reply.
+fn unstarted_words(name: str, runtime: str, why: str, pinned: str, words: Option<chord.session.Words>, way: str, sign_in: Option<chord.account.SignIn>, is_unsent: bool = false) -> str {
     let out = "$name ($runtime) did not start: $why${if why.ends_with(".") || why.ends_with("!") || why.ends_with("?") { "" } else { "." }}"
     if !pinned.is_empty() { out.push(" ${chord.session.pin_line(pinned)}") }
     if words is .Some(w) { if !w.lines.is_empty() { out.push(" Its stderr ended: \"${chord.json.trimmed(w.lines[w.lines.len() - 1])}\".") } }
     if way.starts_with(WAY) { out.push(" The person sets a default agent: ${way[WAY.len()..way.len()]}") }
     if sign_in is .Some(its) { out.push(its.note(runtime)) }
+    if is_unsent { out.push(" Your prompt was not sent.") }
     out.push(" It takes no messages; open_agent starts another.")
     out
 }

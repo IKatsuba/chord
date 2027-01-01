@@ -186,6 +186,9 @@ priv fn Session.confirmed(mut s: Session, part: Part) -> Option<str> {
     }
 }
 
+/// The ids of the model and of the mode that the agent last said it is on.
+pub fn Session.is_on(s: Session) -> (Option<str>, Option<str>) { (s.on_model.clone(), s.on_mode.clone()) }
+
 /// Whether the agent itself has to say that it is on what it was asked for by.
 fn Session.is_judged(s: Session) -> bool {
     for each in [s.spec.model.clone(), s.spec.mode.clone()] { if each is .Some(want) { if want.is_confirmed { return true } } }

@@ -30,6 +30,8 @@ pub struct Server {
     /// The App that has no session, by its index, and what came of the calls it was asked.
     lobby: Option<u64> = .None
     pub told: Vec<(u64, chord.serving.Value)> = []
+    /// What became of the sessions of `chord mcp` that failed or whose agent went, each ahead of the lines that say so.
+    fates: Vec<Fate> = []
     /// Lines for the client, each with its end, and for stderr, without one: held as in `chord.json`. Whoever writes them leaves both empty.
     pub out: Vec<str> = []
     pub err: Vec<str> = []
@@ -61,6 +63,9 @@ pub struct Server {
     /// Nothing more is said to the client.
     is_cut: bool = false
 }
+
+/// Of a session that did not start, by the request for it, or whose agent went, by the client's id of it. `words` go on behind the agent's name.
+struct Fate { of: str, words: str }
 
 /// A session the client asks for until it is known how it starts.
 struct Placing { ask: u64, servers: Vec<str>, entries: Vec<str>, order: Option<chord.cli.Order> = .None, is_withdrawn: bool = false, resume: Option<chord.session.Resume> = .None }
@@ -578,14 +583,15 @@ fn Server.read_blocks(mut s: Server, ask: u64, p: std.json.DocNode, agent: str, 
 
 priv fn Server.prompt(mut s: Server, i: u64, ask: u64, p: std.json.DocNode, now: chord.session.Now) {
     let new_team: Option<str> = .None
-    if p.get("prompt") is .Some(blocks) { if chord.client.typed_in(blocks) is .Some(typed) {
+    // What the client of `chord mcp` has an agent told is for that agent alone.
+    if s.lobby.is_none() { if p.get("prompt") is .Some(blocks) { if chord.client.typed_in(blocks) is .Some(typed) {
         if !typed.is_alone { return s.commanded(i, ask, typed.name, chord.client.not_alone(typed.name), true) }
         if typed.name == "new" { return s.open_new(i, ask, typed.args, now) }
         let asked = chord.teams.read_command(typed.args, chord.client.places())
         // This one is a turn of the agent's.
         let .New { words } = asked else { return s.team_typed(i, ask, asked, typed.args, now) }
         new_team = .Some(chord.teams.new_team_prompt(words))
-    } }
+    } } }
     let .Some(read) = s.read_prompt(i, ask, p) else { return }
     if new_team is .Some(its) { read.text = its.clone() }
     s.turns += 1
@@ -761,7 +767,14 @@ priv fn Server.heard(mut s: Server, i: u64, news: chord.session.News, now: chord
     let is_end = news is .Gone { .. } | .TurnOver { .. }
     match news {
         .Ready => s.ready(i, now),
-        .Failed { why, words, way, sign_in, .. } => return s.unstarted(i, why, chord.session.unstarted_whys(s.entries[i].agent, s.pinned(i), words, way, sign_in), sign_in.is_some()),
+        .Failed { why, words, way, sign_in, .. } => {
+            if s.lobby.is_some() { if s.entries[i].opening is .Some(ask) {
+                // No client hears of chord's kinds of errors.
+                let bare = if why.starts_with("Bad state: ") { why["Bad state: ".len()..].clone() } else { why.clone() }
+                s.fates.push(Fate { of: s.client.id_of(ask), words: unstarted_words("", s.entries[i].agent, bare, s.pinned(i), words, way, sign_in, true) })
+            } }
+            return s.unstarted(i, why, chord.session.unstarted_whys(s.entries[i].agent, s.pinned(i), words, way, sign_in), sign_in.is_some())
+        },
         .Relayed { update, subagent } => s.relay(i, .Update { update: update.clone(), subagent: subagent.clone() }, now),
         .Asked { wait } => s.relay(i, .Ask { wait }, now),
         .TurnOver { turn, end, tokens } => {
@@ -773,7 +786,8 @@ priv fn Server.heard(mut s: Server, i: u64, news: chord.session.News, now: chord
             let _ = s.entries[i].turns.take(.Unbound { turn: prompt.turn.clone() })
             if ask is .Some(its) { s.refuse(its, not_found(s.clients(i))) }
         },
-        .Gone { .. } => {
+        .Gone { words } => {
+            if s.lobby.is_some() && s.entries[i].is_named { s.fates.push(Fate { of: s.clients(i), words: "'s agent exited${if words.tail.is_empty() { "" } else { ": ${without_stop(words.tail)}" }}. It takes no more messages; open_agent starts another." }) }
             s.entries[i].is_gone = true
             s.entries[i].is_named = false
             s.tell_account()

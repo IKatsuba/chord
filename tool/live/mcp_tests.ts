@@ -1,0 +1,203 @@
+// The built `chord mcp` as Claude Code or Codex starts it, on two pipes: what its client hears of the agents it opens, and that none of them outlives it.
+//   deno test -A tool/live/mcp_tests.ts -- DIR
+// DIR/bin/ours is a `fake.main` that builds.ts names; each start is behind the wall, by walled.ts (AGENTS.md).
+// Its agent is a program of sh that does what the prompt says, and all of it is in a folder of the test's own. A call waits for WAIT_MS instead of 50 s.
+import { approved, folder, named, run as inHome } from "./walled.ts";
+const chord = () => named(`${Deno.args[0]}/bin/ours`, "ours"), build = () => approved(`${Deno.args[0]}/bin/ours`, "ours");
+const WAIT_MS = 1500, LIMIT_MS = 20_000;
+
+// SLOW answers after the wait, ASK wants a permission first, HANG never ends its turn, NEST starts a `chord mcp` of its own without the variable that says it is below one.
+const agent = String.raw`#!/bin/sh
+echo $$ >> "$LOG.pid"
+says() { printf '%s\n' "$1"; }
+chunk() { says '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"'"$1"'"}}}}'; }
+ends() { says '{"jsonrpc":"2.0","id":'"$1"',"result":{"stopReason":"end_turn"}}'; }
+echo "depth $CHORD_MCP_DEPTH" >> "$LOG"
+while read -r line; do
+  printf '%s\n' "$line" >> "$LOG"
+  id=${"$"}{line#*'"id":'}; id=${"$"}{id%%[!0-9]*}
+  case $line in
+    *'"method":"initialize"'*) says '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":1}}';;
+    *'"method":"session/new"'*) says '{"jsonrpc":"2.0","id":'"$id"',"result":{"sessionId":"s","modes":{"currentModeId":"ask","availableModes":[{"id":"ask","name":"Ask"},{"id":"full","name":"Full"}]}}}';;
+    *'"method":"session/set_mode"'*) says '{"jsonrpc":"2.0","id":'"$id"',"error":{"code":-32000,"message":"Not here"}}';;
+    *'"method":"session/prompt"'*)
+      turn=$id
+      case $line in
+        *SLOW*) sleep 3; chunk slow; ends $turn;;
+        *HANG*) ;;
+        *ASK*) says '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","title":"Run it","rawInput":{"command":"npm test"}},"options":[{"optionId":"y","name":"Yes","kind":"allow_once"},{"optionId":"n","name":"No","kind":"reject_once"}]}}';;
+        *NEST*) unset CHORD_MCP_DEPTH; "$OURS" mcp --agent-command "$0" < nested > inner 2> wrong; cat inner >> "$LOG.inner"; chunk nested; ends $turn;;
+        *) chunk hi; ends $turn;;
+      esac;;
+    *'"id":77'*) case $line in *'"optionId":"y"'*) chunk yes;; *) chunk no;; esac; ends $turn;;
+  esac
+done
+echo end >> "$LOG"
+`;
+
+const line = (id: number | undefined, method: string, params: unknown) => JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
+const hello = (can: unknown) => line(0, "initialize", { protocolVersion: "2025-11-25", capabilities: can, clientInfo: { name: "test", version: "1" } }) + line(undefined, "notifications/initialized", {});
+const call = (id: number, name: string, args: unknown) => line(id, "tools/call", { name, arguments: args });
+const opens = (id: number, prompt: string, more = {}) => call(id, "open_agent", { agent: "codex", name: "scout", prompt, ...more });
+const same = (a: unknown, b: unknown, of: string) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${of}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
+// deno-lint-ignore no-explicit-any
+type Any = any;
+type Client = ReturnType<typeof client>;
+type Place = { at: string; log: () => Promise<string>; pids: () => Promise<number[]> };
+
+/** Whether the agent of this place runs under `pid`. Only looked at, and by its own path, as the number may be another's by now. */
+async function alive(p: Place, pid: number) {
+  const { code, stdout, stderr } = await new Deno.Command("/bin/ps", { args: ["-ww", "-o", "command=", "-p", String(pid)], clearEnv: true }).output();
+  if (code > 1 || stderr.length) throw new Error(`ps: ${code}, ${new TextDecoder().decode(stderr)}`);
+  return new TextDecoder().decode(stdout).includes(`${p.at}/agent`);
+}
+
+/** A client that writes lines and waits for the answers to them. */
+function client(child: Deno.ChildProcess) {
+  const w = child.stdin.getWriter(), r = child.stdout.pipeThrough(new TextDecoderStream()).getReader(), came: Any[] = [], err = new Response(child.stderr).text();
+  let part = "", over = false;
+  const more = async () => {
+    const { value, done } = await r.read();
+    if (done) { over = true; return; }
+    const lines = (part + value).split("\n");
+    part = lines.pop()!;
+    came.push(...lines.map((l) => JSON.parse(l)));
+  };
+  const until = async (is: (m: Any) => boolean) => {
+    for (;;) {
+      const it = came.find(is);
+      if (it) return it;
+      if (over) throw new Error(`chord has ended, and said ${JSON.stringify(came)}`);
+      await more();
+    }
+  };
+  return {
+    child,
+    says: (text: string) => w.write(new TextEncoder().encode(text)),
+    ends: () => w.close(),
+    /** What the answer to a call holds, and whether it is an error. */
+    answer: async (id: number) => { const { result } = await until((m) => m.id === id && !m.method); return { ...result.structuredContent, failed: result.isError === true }; },
+    asked: () => until((m) => m.method === "elicitation/create"),
+    has: (id: number) => came.some((m) => m.id === id && !m.method),
+    over: async () => { while (!over) await more(); const { code, signal } = await child.status; return { status: signal ?? code, err: await err }; },
+  };
+}
+
+/** One `chord mcp` with a client that said hello. When `body` is over the client goes, chord ends with `status`, and no agent is left. */
+const served = (body: (c: Client, p: Place) => Promise<void>, can: unknown = {}, more: Record<string, string> = {}, status: number | string = 0) => folder((root) => inHome(root, async (its) => {
+  const at = its.at, log = `${at}/log`;
+  await Deno.writeTextFile(`${at}/agent`, agent, { mode: 0o755 });
+  await Deno.writeTextFile(log, "");
+  await Deno.writeTextFile(`${log}.pid`, "");
+  await Deno.writeTextFile(`${at}/work/nested`, hello({}) + opens(1, "hi") + call(2, "list_sessions", {}));
+  const p = { at, log: () => Deno.readTextFile(log), pids: async () => (await Deno.readTextFile(`${log}.pid`)).split("\n").filter(Boolean).map(Number) };
+  const c = client(its.started(new Deno.Command("/bin/sh", { args: ["-c", its.line("", "", build()), chord(), "mcp", "--agent-command", `${at}/agent`, "--wait-ms", String(WAIT_MS)], cwd: `${at}/work`, env: { ...its.env, LOG: log, OURS: chord(), ...more }, clearEnv: true, stdin: "piped", stdout: "piped", stderr: "piped" }).spawn(), LIMIT_MS));
+  await c.says(hello(can));
+  await body(c, p);
+  if (status === 0) await c.ends();
+  same((await c.over()).status, status, "the status");
+  for (const pid of await p.pids()) same(await alive(p, pid), false, `the agent ${pid} lives`);
+}));
+const replies = (a: Any) => (a.replies ?? []).map((r: Any) => r.text);
+/** What read_reply has of scout once its turn is over, asked from call `id` on. */
+const settled = async (c: Client, id: number) => { for (;; id++) { await c.says(call(id, "read_reply", { to: "scout" })); const its = await c.answer(id); if (its.state !== "working") return its; } };
+
+Deno.test("mcp: an agent is opened, hears a second message, is listed and closed", () =>
+  served(async (c, p) => {
+    await c.says(opens(1, "go"));
+    const first = await c.answer(1);
+    same([first.name, first.state, replies(first), first.failed], ["scout", "idle", ["hi"], false], "the opening");
+    await c.says(call(2, "send_message", { to: first.id, text: "again" }));
+    same(replies(await c.answer(2)), ["hi"], "the message");
+    await c.says(call(3, "list_sessions", {}));
+    same((await c.answer(3)).sessions.map((s: Any) => [s.name, s.runtime, s.unread]), [["scout", "codex", 0]], "the list");
+    const [pid] = await p.pids();
+    same(await alive(p, pid), true, "the agent runs");
+    await c.says(call(4, "close_agent", { to: "scout" }));
+    same((await c.answer(4)).closed, "scout", "the close");
+    same((await p.log()).startsWith("depth 1\n"), true, "what the agent knows");
+  }));
+
+Deno.test("mcp: a turn past the wait goes on, and read_reply has its reply", () =>
+  served(async (c) => {
+    await c.says(opens(1, "SLOW"));
+    const early = await c.answer(1);
+    same([early.state, replies(early)], ["working", []], "the opening");
+    same(replies(await settled(c, 2)), ["slow"], "the reply");
+  }));
+
+Deno.test("mcp: a call that is taken back has no answer, and its reply is there for read_reply", () =>
+  served(async (c) => {
+    await c.says(opens(1, "SLOW"));
+    await c.says(line(undefined, "notifications/cancelled", { requestId: 1 }));
+    same(replies(await settled(c, 2)), ["slow"], "the reply");
+    same(c.has(1), false, "an answer to the first call");
+  }));
+
+for (const [name, reply, refused] of [["Yes", "yes", undefined], ["No", "no", ['the person answered "No"']]] as const) {
+  Deno.test(`mcp: the person is asked through the client, and ${name} reaches the agent`, () =>
+    served(async (c) => {
+      await c.says(opens(1, "ASK"));
+      const { id, params } = await c.asked();
+      same([params.message.includes("Run it\ncommand: npm test"), params.requestedSchema.properties.answer.enum], [true, ["Yes", "No"]], "the question");
+      // The wait stands still meanwhile.
+      await new Promise((done) => setTimeout(done, 2 * WAIT_MS));
+      await c.says(JSON.stringify({ jsonrpc: "2.0", id, result: { action: "accept", content: { answer: name } } }) + "\n");
+      const its = await c.answer(1);
+      same([replies(its), its.refused?.map((r: Any) => r.why)], [[reply], refused], "the answer");
+    }, { elicitation: {} }));
+}
+
+Deno.test("mcp: a client that cannot ask has the agent refused, and hears why", () =>
+  served(async (c) => {
+    await c.says(opens(1, "ASK"));
+    const its = await c.answer(1);
+    same([replies(its), its.refused], [["no"], [{ asked: "Run it", why: "this client cannot ask the person" }]], "the answer");
+  }));
+
+Deno.test("mcp: an agent that refuses the mode of the call never has the prompt", () =>
+  served(async (c, p) => {
+    await c.says(opens(1, "go", { mode: "full" }));
+    same((await c.answer(1)).failed, true, "the opening");
+    const log = await p.log();
+    same([log.includes('"session/set_mode"'), log.includes('"session/prompt"')], [true, false], "what the agent hears");
+  }));
+
+const BELOW = "This chord mcp was started by an agent that chord mcp opened, so it opens no agents.";
+Deno.test("mcp: one with the variable of another opens nothing and serves the rest", () =>
+  served(async (c, p) => {
+    await c.says(opens(1, "go") + call(2, "list_sessions", {}));
+    const its = await c.answer(1);
+    same([its.failed, its.error.startsWith(BELOW), (await c.answer(2)).sessions], [true, true, []], "the answers");
+    same(await p.pids(), [], "the agents");
+  }, {}, { CHORD_MCP_DEPTH: "1" }));
+
+Deno.test("mcp: one that an agent of another starts opens nothing, also without the variable", () =>
+  served(async (c, p) => {
+    await c.says(opens(1, "NEST"));
+    const first = await c.answer(1), its = first.state === "working" ? await settled(c, 2) : first;
+    same(replies(its), ["nested"], "the reply");
+    const inner = (await Deno.readTextFile(`${p.at}/log.inner`)).split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    same(inner.find((m) => m.id === 1)?.result.structuredContent.error.startsWith(BELOW), true, `the inner one, which said ${JSON.stringify(inner)}`);
+    same((await p.pids()).length, 1, "the agents");
+  }));
+
+Deno.test("mcp: a client that goes while a turn runs leaves no agent, and chord ends well", () =>
+  served(async (c, p) => {
+    await c.says(opens(1, "HANG"));
+    same((await c.answer(1)).state, "working", "the opening");
+    const [pid] = await p.pids();
+    same(await alive(p, pid), true, "the agent runs");
+  }));
+
+Deno.test("mcp: at a signal a call that waits has its answer, and no agent is left", () =>
+  served(async (c, p) => {
+    await c.says(opens(1, "HANG"));
+    await c.answer(1);
+    await c.says(call(2, "read_reply", { to: "scout" }) + call(3, "list_sessions", {}));
+    await c.answer(3);
+    same((await p.pids()).length, 1, "the agents");
+    c.child.kill("SIGTERM");
+    const its = await c.answer(2);
+    same([its.failed, its.error], [true, "scout was closed while this call waited"], "the answer");
+  }, {}, {}, "SIGTERM"));

@@ -222,7 +222,7 @@ priv fn Session.astray(s: Session) -> Option<(Part, Starting, str)> {
         if !want.is_confirmed { continue }
         let on: Option<str> = match part { .Model => s.on_model.clone(), .Mode => s.on_mode.clone(), .Effort => continue }
         if on == .Some(want.id.clone()) { continue }
-        return .Some((part, want, if on is .Some(its) { "the agent is in $its" } else { "the agent does not say what it is in" }))
+        return .Some((part, want, if on is .Some(its) { "the agent is in $its" } else { "the agent does not say which ${if part is .Model { "model it is on" } else { "mode it is in" }}" }))
     }
     .None
 }

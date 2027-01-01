@@ -114,7 +114,7 @@ test "order: an agent's yes to the older requests is its word for a mode or a mo
 }
 
 test "order: an option is on a value once the agent says so, in its answer or meanwhile" {
-    let silent = "the agent does not say what it is in"
+    let (silent, unnamed) = ("the agent does not say which mode it is in", "the agent does not say which model it is on")
     // What is asked for, what is told while it is, the answer, and why there is no session.
     for (model, mode, update, answer, why) in [
         (Option<str>.None, Option<str>.Some("full"), "", options("big", "full"), ""),
@@ -129,8 +129,8 @@ test "order: an option is on a value once the agent says so, in its answer or me
         (Option<str>.None, Option<str>.Some("full"), TO_ASK, "", "${NOT_FULL}the agent is in ask"),
         (Option<str>.None, Option<str>.Some("full"), TO_FULL, options("big", "ask"), "${NOT_FULL}the agent is in ask"),
         (Option<str>.Some("small"), Option<str>.None, "", options("small", "ask"), ""),
-        (Option<str>.Some("small"), Option<str>.None, "", "", "$NOT_SMALL$silent"),
-        (Option<str>.Some("small"), Option<str>.None, "", options("", "ask"), "$NOT_SMALL$silent"),
+        (Option<str>.Some("small"), Option<str>.None, "", "", "$NOT_SMALL$unnamed"),
+        (Option<str>.Some("small"), Option<str>.None, "", options("", "ask"), "$NOT_SMALL$unnamed"),
         (Option<str>.Some("small"), Option<str>.None, "", options("big", "ask"), "${NOT_SMALL}the agent is in big"),
         (Option<str>.Some("small"), Option<str>.None, "\"sessionUpdate\":\"config_option_update\",${options("small", "ask")}", "", ""),
     ] {
@@ -203,7 +203,7 @@ priv fn selects(all: Vec<(str, str)>, lists: bool = true) -> str {
 priv const OPTIONS: str = "\"sessionUpdate\":\"config_option_update\","
 
 test "order: only the option that was asked for says that it is so, and another of its category cannot hide it" {
-    let silent = "${NOT_FULL}the agent does not say what it is in"
+    let silent = "${NOT_FULL}the agent does not say which mode it is in"
     let in_ask = "${NOT_FULL}the agent is in ask"
     for (said, why) in [
         (selects([("permission", "\"full\"")]), ""),
@@ -230,7 +230,7 @@ test "order: once it is ready, the option it is set by has the last word, whatev
     for (said, why) in [
         (selects([("permission", "\"full\"")], false), "Could not start in ask mode, named in the call: the agent is in full"),
         (selects([("other", "\"ask\""), ("permission", "\"full\"")]), "Could not start in ask mode, named in the call: the agent is in full"),
-        (selects([("other", "\"full\"")]), "Could not start in ask mode, named in the call: the agent does not say what it is in"),
+        (selects([("other", "\"full\"")]), "Could not start in ask mode, named in the call: the agent does not say which mode it is in"),
         (selects([("other", "\"full\""), ("permission", "\"ask\"")]), ""),
         (selects([("permission", "\"ask\"")], false), ""),
         ("\"configOptions\":[]", ""),

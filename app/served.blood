@@ -32,6 +32,8 @@ pub struct Server {
     pub told: Vec<(u64, chord.serving.Value)> = []
     /// What became of the sessions of `chord mcp` that failed or whose agent went, each ahead of the lines that say so.
     fates: Vec<Fate> = []
+    /// Every id of a session that its client had.
+    given: Vec<str> = []
     /// Lines for the client, each with its end, and for stderr, without one: held as in `chord.json`. Whoever writes them leaves both empty.
     pub out: Vec<str> = []
     pub err: Vec<str> = []
@@ -64,8 +66,11 @@ pub struct Server {
     is_cut: bool = false
 }
 
-/// Of a session that did not start, by the request for it, or whose agent went, by the client's id of it. `words` go on behind the agent's name.
-struct Fate { of: str, words: str }
+/// Of a session that did not start, by the id of the request for it, or whose agent went, by the client's id of the session. `words` go on behind the agent's name.
+struct Fate { of: Fated, words: str }
+
+@derive(Eq)
+enum Fated { Start { request: str }, Session { id: str } }
 
 /// A session the client asks for until it is known how it starts.
 struct Placing { ask: u64, servers: Vec<str>, entries: Vec<str>, order: Option<chord.cli.Order> = .None, is_withdrawn: bool = false, resume: Option<chord.session.Resume> = .None }
@@ -771,7 +776,7 @@ priv fn Server.heard(mut s: Server, i: u64, news: chord.session.News, now: chord
             if s.lobby.is_some() { if s.entries[i].opening is .Some(ask) {
                 // No client hears of chord's kinds of errors.
                 let bare = if why.starts_with("Bad state: ") { why["Bad state: ".len()..].clone() } else { why.clone() }
-                s.fates.push(Fate { of: s.client.id_of(ask), words: unstarted_words("", s.entries[i].agent, bare, s.pinned(i), words, way, sign_in, true) })
+                s.fates.push(Fate { of: .Start { request: s.client.id_of(ask) }, words: unstarted_words("", s.entries[i].agent, bare, s.pinned(i), words, way, sign_in, true) })
             } }
             return s.unstarted(i, why, chord.session.unstarted_whys(s.entries[i].agent, s.pinned(i), words, way, sign_in), sign_in.is_some())
         },
@@ -787,7 +792,7 @@ priv fn Server.heard(mut s: Server, i: u64, news: chord.session.News, now: chord
             if ask is .Some(its) { s.refuse(its, not_found(s.clients(i))) }
         },
         .Gone { words } => {
-            if s.lobby.is_some() && s.entries[i].is_named { s.fates.push(Fate { of: s.clients(i), words: "'s agent exited${if words.tail.is_empty() { "" } else { ": ${without_stop(words.tail)}" }}. It takes no more messages; open_agent starts another." }) }
+            if s.lobby.is_some() && s.entries[i].is_named { s.fates.push(Fate { of: .Session { id: s.clients(i) }, words: "'s agent exited${if words.tail.is_empty() { "" } else { ": ${without_stop(words.tail)}" }}. It takes no more messages; open_agent starts another." }) }
             s.entries[i].is_gone = true
             s.entries[i].is_named = false
             s.tell_account()
@@ -868,12 +873,19 @@ priv fn Server.ready(mut s: Server, i: u64, now: chord.session.Now) {
     // The client's own id of an earlier session is kept for it.
     let taken = s.claimed()
     for each in s.entries { if each.is_named { if each.upstream is .Some(u) { taken.push(u.clients.clone()) } } }
-    let upstream = chord.client.Upstream.new(its.id, s.entries[i].reopens.clone() ?? chord.client.free_id(taken, its.id))
+    // That of `chord mcp` knows its agents beyond their end, so none of theirs is given again. What stands behind a `/` is always one below the session.
+    let wanted = its.id.clone()
+    if s.lobby.is_some() {
+        for each in s.given { taken.push(each.clone()) }
+        wanted = wanted.replace("/", "~")
+    }
+    let upstream = chord.client.Upstream.new(its.id, s.entries[i].reopens.clone() ?? chord.client.free_id(taken, wanted))
     let held = its.held_back()
     let account = its.account.clone()
     let of_agent = "\"image\":${its.takes_images},\"embeddedContext\":${its.takes_resources}"
     let options = upstream.answered(its.offer)
     let id = upstream.clients.clone()
+    if s.lobby.is_some() { s.given.push(id.clone()) }
     s.entries[i].upstream = .Some(move upstream)
     s.entries[i].is_named = true
     // What came before this is told with it, and is no news later.

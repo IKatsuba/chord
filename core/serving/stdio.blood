@@ -38,7 +38,7 @@ pub enum Told {
     Say { line: str }
     /// A call that waits for `served`, by our own number, which no other has.
     Called { ask: u64, call: Call }
-    /// Its client wants no answer to it any more, and gets none.
+    /// Its client wants no answer to it any more: it gets none, or takes no notice of the one it had by then.
     Withdrawn { ask: u64 }
     Filled { question: u64, filled: Filled }
 }
@@ -48,7 +48,7 @@ priv struct Awaited { ask: u64, id: str, token: Option<str>, steps: u64 = 0 }
 /// A question that is out, with the choices it may be answered by; none for a form or a link.
 priv struct Open { question: u64, options: Option<Vec<str>>, is_link: bool }
 
-pub struct Stdio { priv met: Option<Met> = .None, priv asks: Asks = Asks {}, priv calls: Vec<Awaited> = [], priv open: Vec<Open> = [], priv asked: u64 = 0, priv questions: u64 = 0 }
+pub struct Stdio { priv met: Option<Met> = .None, priv asks: Asks = Asks {}, priv calls: Vec<Awaited> = [], priv over: Vec<(str, u64)> = [], priv open: Vec<Open> = [], priv asked: u64 = 0, priv questions: u64 = 0 }
 
 pub fn Stdio.new() -> Stdio { Stdio {} }
 
@@ -99,10 +99,14 @@ pub fn Stdio.served(mut s: Stdio, ask: u64, value: Value) -> Option<str> {
     for i in 0..s.calls.len() {
         if s.calls[i].ask != ask { continue }
         let its = s.calls.remove(i) catch { NotFound { .. } => return .None }
+        s.over.push((its.id.clone(), ask))
         return .Some(line_of(value.answer_outside(its.id)))
     }
     .None
 }
+
+/// Forgets the answered calls but for these: that one of them is taken back is told still, once.
+pub fn Stdio.keeps(mut s: Stdio, asks: Vec<u64>) { s.over.retain { each => asks.contains(each.1) } }
 
 /// A line that says a call still goes on, for a client that asked to hear so. `words` are for the person.
 pub fn Stdio.goes_on(mut s: Stdio, ask: u64, words: str) -> Option<str> {
@@ -175,6 +179,10 @@ priv fn Stdio.noted(mut s: Stdio, method: str, root: std.json.DocNode) -> Vec<To
     let .Some(id) = id_in(params, "requestId") else { return [] }
     let out: Vec<Told> = [.Withdrawn { ask: each.ask } for each in s.calls if each.id == id]
     s.calls.retain { each => each.id != id }
+    if !out.is_empty() { return out }
+    // The client's word and our answer may have crossed.
+    for (of, ask) in s.over { if of == id { out.push(.Withdrawn { ask }) } }
+    s.over.retain { each => each.0 != id }
     out
 }
 

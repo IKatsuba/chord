@@ -7856,3 +7856,17 @@ goes out only if the agent is known to be in it. The same goes for a model.
 
 Nothing changes for `chord acp`, for the window or for an agent's own tools.
 There a mode that is not confirmed is still taken as set.
+
+## CHD-876, ship: when a reply of `chord mcp` counts as read
+
+A call may be taken back just as its answer goes out. The client then drops
+an answer that held a reply, and the model never sees it.
+
+- An answer that is handed over makes its replies and refusals read. If the
+  client takes that call back later, they are unread again, once.
+- With nothing unread `read_reply` gives again all that was last given for
+  that agent, each with `"read":true`. An answer that got lost without a word
+  from the client is found that way.
+- So no session id is given twice in the life of a `chord mcp`, and an agent
+  that failed is kept for a while after its end was told. A late word of the
+  client must not reach another agent.

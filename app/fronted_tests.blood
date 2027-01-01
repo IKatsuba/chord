@@ -108,7 +108,7 @@ test "front: the answer to an opening is the reply of its first turn, and the la
     assert d.writes(proc, "Found") == "" && d.writes(proc, " it") == ""
     let id = d.f.guests[0].id.clone()
     assert is_answer(d.stops(proc, 2), 1, ["\"id\":\"$id\",\"name\":\"scout\",\"agent\":\"codex\",\"model\":\"big\",\"mode\":\"ask\",\"state\":\"idle\"", "\"replies\":[{\"text\":\"Found it\"}]", "scout (codex, id $id) replied."])
-    for to in [id.clone(), "scout"] { assert is_answer(d.calls("read_reply", "{\"to\":\"$to\"}"), d.asked, ["\"replies\":[{\"text\":\"Found it\",\"read\":true}]", "scout has said nothing new."]) }
+    for to in [id.clone(), "scout"] { assert is_answer(d.calls("read_reply", "{\"to\":\"$to\"}"), d.asked, ["\"replies\":[{\"text\":\"Found it\",\"read\":true}]", "scout has said nothing new; this is what you were last given."]) }
     assert is_answer(d.sessions(), d.asked, ["\"sessions\":[{\"id\":\"$id\",\"name\":\"scout\",\"runtime\":\"codex\",\"model\":\"big\",\"mode\":\"ask\",\"cwd\":\"/w\",\"state\":\"idle\",\"unread\":0}]"])
     assert d.f.calls.is_empty() && d.f.wake(d.now()).is_none()
 }
@@ -173,6 +173,8 @@ test "front: a message has the reply to itself, in whatever order they queue, an
     let _ = d.writes(proc, "three")
     assert is_answer(d.stops(proc, 4, "max_tokens"), 3, ["\"replies\":[{\"text\":\"three\",\"stopped\":\"max_tokens\"}]", "It stopped early: max_tokens.", "\"unread\":1", "1 earlier reply is unread; read_reply gives it."])
     assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"two\"}]"])
+    // What is repeated is what was given last, not what was said last.
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"two\",\"read\":true}]"])
     let order = [each.clone() for each in d.agents if each.contains("\"session/prompt\"")]
     assert order.len() == 3 && order[0].contains("Look") && order[1].contains("second") && order[2].contains("third")
 }
@@ -263,7 +265,7 @@ test "front: an agent that goes in a turn leaves what it said, and one that goes
     let _ = d.writes(proc, "half a")
     let gone = "scout's agent exited: out of memory. It takes no more messages; open_agent starts another."
     assert is_answer(d.dies(proc, "out of memory"), 1, ["\"state\":\"failed\"", "\"text\":\"half a\",\"error\":", "\"error\":${chord.json.encoded(gone)}"], true)
-    assert d.f.guests.is_empty() && d.f.roster.has_room()
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"]) && d.f.roster.has_room()
     let _ = d.opens("mute")
     let second = d.proc()
     let _ = d.up(second)
@@ -278,8 +280,128 @@ test "front: an agent that goes in a turn leaves what it said, and one that goes
     let _ = d.stops(third, 2)
     assert d.dies(third, "bye") == ""
     assert is_answer(d.sessions(), d.asked, ["\"state\":\"failed\",\"unread\":1"])
+    // A message reaches nobody, and takes nothing away.
+    for _ in 0..2 { assert is_answer(d.calls("send_message", "{\"to\":\"idle\",\"text\":\"Hm\"}"), d.asked, [error_of("idle's agent exited: bye. It takes no more messages; open_agent starts another.")], true) }
     assert is_answer(d.calls("read_reply", "{\"to\":\"idle\"}"), d.asked, ["\"replies\":[{\"text\":\"Here\"}]", "idle's agent exited: bye."], true)
     assert is_answer(d.calls("read_reply", "{\"to\":\"idle\"}"), d.asked, [error_of("idle is closed; open_agent starts another")], true)
+}
+
+test "front: one that is gone with a reply unread hears nothing of another whose program gives its session the same id" {
+    let d = desk()
+    let _ = d.opens("old")
+    let first = d.proc()
+    let _ = d.up(first)
+    let _ = d.takes_back(1)
+    let _ = d.writes(first, "Old")
+    let _ = d.stops(first, 2)
+    let _ = d.dies(first)
+    let _ = d.opens("new")
+    let call = d.asked
+    let second = d.proc()
+    let _ = d.up(second)
+    let _ = d.writes(second, "New")
+    assert is_answer(d.sessions(), d.asked, ["\"name\":\"old\"", "\"state\":\"failed\",\"unread\":1", "\"name\":\"new\"", "\"state\":\"working\",\"unread\":0"])
+    assert is_answer(d.stops(second, 2), call, ["\"name\":\"new\"", "\"replies\":[{\"text\":\"New\"}]"])
+    assert is_answer(d.calls("read_reply", "{\"to\":\"old\"}"), d.asked, ["\"replies\":[{\"text\":\"Old\"}]"], true)
+}
+
+test "front: what an agent below another asks is that one's, also where the ids of the sessions begin alike" {
+    let d = desk()
+    let _ = d.opens("one")
+    let first = d.proc()
+    let _ = d.up(first, "a")
+    let _ = d.opens("two")
+    let second = d.proc()
+    let _ = d.up(second, "a/b")
+    let _ = d.agent(second, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"a/b\",\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"c\",\"state\":{\"state\":\"running\"}}}")
+    let _ = d.agent(second, "\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"c\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run\"},\"options\":[{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}")
+    assert d.f.guests[0].denied.is_empty() && d.f.guests[1].denied.len() == 1
+}
+
+test "front: a start that fails is no end of an agent whose session has the number of its request for an id" {
+    let d = desk()
+    let _ = d.opens("live")
+    let first = d.proc()
+    // The next opening is request 3 to the server.
+    let _ = d.up(first, "3")
+    let _ = d.stops(first, 2)
+    let _ = d.opens("bad")
+    assert d.f.guests[1].opening == 3
+    assert is_answer(d.dies(d.proc()), d.asked, ["bad (codex) did not start"], true)
+    assert is_answer(d.sessions(), d.asked, ["\"name\":\"live\"", "\"state\":\"idle\""])
+    assert d.calls("send_message", "{\"to\":\"live\",\"text\":\"Still?\"}") == ""
+    let _ = d.agent(first, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"3\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"Yes\"}}}")
+    assert is_answer(d.stops(first, 3), d.asked, ["\"replies\":[{\"text\":\"Yes\"}]"])
+}
+
+/// The agent asks for a permission by this title, as request `id`.
+priv fn Desk.wants(mut d: Desk, proc: u64, id: u64, title: str) -> str {
+    d.agent(proc, "\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t$id\",\"title\":\"$title\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}")
+}
+
+/// An agent with two replies and a refusal each, all unread, whose opening was call 1.
+priv fn with_two_unread() -> (Desk, u64) {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.takes_back(1)
+    let _ = d.wants(proc, 8, "First")
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    let _ = d.calls("send_message", "{\"to\":\"scout\",\"text\":\"More\"}")
+    let _ = d.takes_back(2)
+    let _ = d.wants(proc, 9, "Second")
+    let _ = d.writes(proc, "two")
+    let _ = d.stops(proc, 3)
+    (move d, proc)
+}
+
+test "front: with nothing unread all that was last given is given again, the refusals too" {
+    let (d, _) = with_two_unread()
+    let _ = d.calls("read_reply", "{\"to\":\"scout\"}")
+    for _ in 0..2 {
+        assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, [
+            "\"replies\":[{\"text\":\"one\",\"read\":true},{\"text\":\"two\",\"read\":true}]",
+            "\"refused\":[{\"asked\":\"First\",\"why\":\"this client cannot ask the person\",\"read\":true},{\"asked\":\"Second\",",
+        ])
+    }
+}
+
+test "front: a call taken back once it was answered makes what it gave unread again, and that once" {
+    let (d, proc) = with_two_unread()
+    let whole: Vec<str> = ["\"replies\":[{\"text\":\"one\"},{\"text\":\"two\"}]", "\"refused\":[{\"asked\":\"First\",\"why\":\"this client cannot ask the person\"},{\"asked\":\"Second\","]
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 3, whole.clone())
+    for _ in 0..2 {
+        assert d.takes_back(3) == ""
+        assert is_answer(d.sessions(), d.asked, ["\"unread\":2"])
+    }
+    // It goes ahead of what came since.
+    let _ = d.calls("send_message", "{\"to\":\"scout\",\"text\":\"More\"}")
+    let sent = d.asked
+    let _ = d.takes_back(sent)
+    let _ = d.writes(proc, "three")
+    let _ = d.stops(proc, 4)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"one\"},{\"text\":\"two\"},{\"text\":\"three\"}]", whole[1].clone()])
+    let last = d.asked
+    // The calls before that one gave something that was given again since.
+    for call in [1u64, 2, 3, sent] { assert d.takes_back(call) == "" }
+    assert is_answer(d.sessions(), d.asked, ["\"unread\":0"])
+    let _ = d.takes_back(last)
+    assert is_answer(d.sessions(), d.asked, ["\"unread\":3"])
+}
+
+test "front: the end of an agent is told again where the client took back the call that told it" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.writes(proc, "half")
+    assert is_answer(d.dies(proc), 1, ["\"text\":\"half\""], true)
+    let _ = d.takes_back(1)
+    assert is_answer(d.sessions(), d.asked, ["\"state\":\"failed\",\"unread\":1"])
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"text\":\"half\"", "scout's agent exited."], true)
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"])
 }
 
 test "front: a turn that fails leaves its agent open" {
@@ -350,7 +472,7 @@ test "front: a runtime that is not read in time is named as unread, and read on"
     let at = d.f.server.at_lobby() ?? 9
     let proc = d.f.server.resting[at].procs[0]
     assert d.passes(49_999) == ""
-    assert is_answer(d.passes(1), d.asked, ["models and modes not read yet"])
+    assert is_answer(d.passes(1), d.asked, ["models and modes are still being read; call list_agents with agent"])
     assert d.up(proc, "x") == "" && d.dies(proc) == ""
     assert is_answer(d.calls("list_agents", "{\"agent\":\"codex\"}"), d.asked, ["\\\"id\\\": \\\"big\\\""])
 }

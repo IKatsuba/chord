@@ -274,8 +274,8 @@ pub enum Up {
     Cancelled { turn: str }
     /// A request that `Asked` told of waits no more, and not because it was answered or the session ends.
     Settled { wait: u64 }
-    /// The agent says that a link it asked for has been followed; its params in JSON.
-    Followed { params: str }
+    /// The agent says that a link it asked for has been followed; its params in JSON. `task` is the task that says it, empty for the session itself.
+    Followed { params: str, task: str }
     /// After each change of its monitors: all that run and all that ended since it came up, each in JSON.
     Watched { running: Vec<str>, ended: Vec<str> }
     /// What nobody asked for and somebody should read.

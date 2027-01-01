@@ -835,7 +835,7 @@ priv fn Server.upped(mut s: Server, i: u64, up: chord.session.Up, now: chord.ses
                 }
             }
         },
-        .Followed { params } => s.followed(i, s.entries[i].session, params),
+        .Followed { params, task } => s.followed(i, s.entries[i].session, task, params),
         .Watched { running, ended } => s.relay(i, .Watched { running: running.clone(), ended: ended.clone() }, now),
         // What the session is at is said after each of its news, so with this one too.
         .Cancelled { .. } => {},
@@ -1076,12 +1076,14 @@ fn Server.ask(mut s: Server, i: u64, wait: u64, now: chord.session.Now, beside: 
     let params = ""
     let offered: Vec<str> = []
     let from = ""
+    let task = ""
     let is_form = false
     let is_plan = false
     if s.entries[i].app.session(session) is .Some(its) { for each in its.waits { if each.id == wait {
         params = each.params.clone()
         offered = each.options.map { option => option.id.clone() }
         from = each.from.clone()
+        task = each.task.clone()
         is_form = each.of is .Form | .Input { .. }
         // A plan is always of the session itself.
         is_plan = each.of is .Plan { .. }
@@ -1100,7 +1102,7 @@ fn Server.ask(mut s: Server, i: u64, wait: u64, now: chord.session.Now, beside: 
     let doc = chord.json.read(params) catch { std.json.Bad { .. } => return }
     let method = if is_form { FORM } else { PERMISSION }
     let members: Vec<(str, str)> = [("sessionId", chord.json.encoded(upstream.id_of(from)))]
-    if s.lobby.is_some() { members.push((BY.clone(), s.asker(i, session))) }
+    if s.lobby.is_some() { members.push((BY.clone(), s.asker(i, session, task))) }
     let (call, line) = s.client.call(method, chord.json.with_members(.Some(doc.root()), members))
     let its = Out { wait, call, method: move method, offered: move offered }
     s.say(line)
@@ -1109,16 +1111,16 @@ fn Server.ask(mut s: Server, i: u64, wait: u64, now: chord.session.Now, beside: 
     s.tell_state(i)
 }
 
-/// Which agent asks, in what `chord mcp` hears of a form or a link alone: two may have given theirs one id.
+/// Which agent asks, in what `chord mcp` hears of a form or a link alone: two may have given theirs one id, and so may an agent and its task.
 const BY: str = "_chord/by"
 
-priv fn Server.asker(s: Server, i: u64, session: u64) -> str { chord.json.encoded("$session ${s.clients(i)}") }
+priv fn Server.asker(s: Server, i: u64, session: u64, task: str) -> str { chord.json.encoded("$session ${chord.json.encoded(task)} ${s.clients(i)}") }
 
-/// An agent, by the number of its session, says that what a link was for is done.
-fn Server.followed(mut s: Server, i: u64, session: u64, params: str) {
+/// An agent, by the number of its session, or a task of its says that what a link was for is done.
+fn Server.followed(mut s: Server, i: u64, session: u64, task: str, params: str) {
     if s.lobby.is_none() { return s.tell("elicitation/complete", params) }
     let doc = chord.json.read(params) catch { std.json.Bad { .. } => return }
-    s.tell("elicitation/complete", chord.json.with_members(.Some(doc.root()), [(BY.clone(), s.asker(i, session))]))
+    s.tell("elicitation/complete", chord.json.with_members(.Some(doc.root()), [(BY.clone(), s.asker(i, session, task))]))
 }
 
 priv fn is_of_no_session(params: str) -> bool {

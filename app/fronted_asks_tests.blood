@@ -134,6 +134,12 @@ test "asks: a permission that says nothing says so, and one without a choice is 
     assert d.heard_back(proc, 9, IS_NONE) == 1 && is_answer(d.stops(proc, 2), 1, ["\"why\":\"the agent offered nothing to choose from\""])
 }
 
+test "asks: a permission without a choice is refused for that, also where the client could not ask" {
+    let (d, proc) = asking("{}")
+    assert d.agent(proc, "\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run it\"},\"options\":[]}") == ""
+    assert d.heard_back(proc, 9, IS_NONE) == 1 && is_answer(d.stops(proc, 2), 1, ["\"why\":\"the agent offered nothing to choose from\""])
+}
+
 test "asks: all but the name of an option is a no, and the next answer says why" {
     for (result, back, why) in [
         (yes("No"), IS_NO, "the person answered \\\"No\\\""),
@@ -296,6 +302,29 @@ test "asks: of two agents whose links have one id only that one's is done whose 
     assert one.contains("\"elicitationId\":\"${d.f.guests[1].id}-2\"") && one.lines().len() == 1
     assert two.contains("\"elicitationId\":\"${d.f.guests[0].id}-1\"") && two.lines().len() == 1
     assert d.is_done(other) == "" && d.is_done(proc) == "" && d.f.links.is_empty()
+}
+
+test "asks: of an agent and its task whose links have one id only that one's is done that says so, whichever is first" {
+    for is_task_first in [true, false] {
+        let d = desk(ASKS)
+        d.f.server.callers = chord.host.Callers.new(4321, [5; 32])
+        let _ = d.opens("scout")
+        let proc = d.proc()
+        let _ = d.up(proc)
+        let launch = d.f.server.entries[0].app.launches[0]
+        d.f.server.entries[0].app.heard(.Called { ask: 1, launch, role: .Main, call: spawns("Fix it", "Fix"), input: "{}" }, d.now())
+        let _ = d.passes(0)
+        let task = d.f.server.entries[0].app.procs[1]
+        let _ = d.up(task, "t")
+        assert is_question(d.links(proc, "s"), 1, ["-1\""]) && d.links(task, "t") == ""
+        assert is_question(d.fills(1, "{\"action\":\"accept\"}"), 2, ["-2\""]) && d.fills(2, "{\"action\":\"accept\"}") == ""
+        assert d.heard_back(proc, 8, "{\"action\":\"accept\"}") == 1 && d.heard_back(task, 8, "{\"action\":\"accept\"}") == 1
+        for is_task in [is_task_first, !is_task_first] {
+            let said = d.is_done(if is_task { task } else { proc })
+            assert said.lines().len() == 1 && said.contains("\"elicitationId\":\"${d.f.guests[0].id}-${if is_task { 2u64 } else { 1u64 }}\"")
+        }
+        assert d.f.links.is_empty()
+    }
 }
 
 test "asks: nothing is said of a link that the client was not given, or that came to nothing" {

@@ -36,7 +36,7 @@ fn Front.asked_by(mut f: Front, i: u64, ask: str, method: str, params: std.json.
         asked = word(doc.root(), "title")
         offered = offers_in(params)
         // Of two with one id the agent could take the other for the person's.
-        if fault.is_empty() { fault = if offered.is_empty() { NO_CHOICES } else if has_twins(offered) { ONE_ID } else { "" } }
+        if offered.is_empty() { fault = NO_CHOICES } else if fault.is_empty() && has_twins(offered) { fault = ONE_ID }
         .Choice { message: "$who for permission in ${on_a_line(f.folder(i))}.\nWhat follows is what it says it wants to do.\n\n${what_of(doc.root())}", options: offered.map { each => on_a_line(each.name) } }
     } else if word(params, "mode") == "url" {
         let url = word(params, "url")

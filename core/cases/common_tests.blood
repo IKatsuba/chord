@@ -184,7 +184,7 @@ fn Run.up_line(r: Run, up: chord.session.Up) -> str {
         .Settled { wait } => "settled ${r.titles.get_cloned(wait) ?? ""}",
         .Warned { why } => "warned $why",
         .Set { ask, fault } => "set $ask ${fault_line(fault)}",
-        .Followed { params } => "followed $params",
+        .Followed { params, .. } => "followed $params",
         .Watched { running } => "watched ${running.len()}",
         .Titled { ask, title, fault } => "titled $ask ${if fault.is_none() { title.clone() ?? "null" } else { fault_line(fault) }}",
     }

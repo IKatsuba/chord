@@ -893,7 +893,7 @@ priv fn Session.take(mut s: Session, heard: chord.acp.Heard, root: std.json.DocN
 }
 
 /// That a link has been followed goes to the client at any time.
-fn Session.followed(s: Session, root: std.json.DocNode, mut out: Vec<Act>) { if root.get("params") is .Some(params) { if params.is_object() { s.up(.Followed { params: chord.json.written(params) }, mut out) } } }
+fn Session.followed(s: Session, root: std.json.DocNode, mut out: Vec<Act>) { if root.get("params") is .Some(params) { if params.is_object() { s.up(.Followed { params: chord.json.written(params), task: "" }, mut out) } } }
 
 priv fn Session.told(mut s: Session, method: str, root: std.json.DocNode, now: Now, mut out: Vec<Act>) {
     if method == "elicitation/complete" { s.followed(root, mut out) }

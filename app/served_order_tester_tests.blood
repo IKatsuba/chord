@@ -1,0 +1,67 @@
+namespace chord.app
+
+priv fn Rig.request_start(mut r: Rig, id: u64, its: chord.cli.Order) -> str {
+    r.s.hear_order("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/new\",\"params\":{\"cwd\":\"/w\",\"mcpServers\":[]}}", its, NOW)
+    for look in std.mem.take(mut r.s.looks) {
+        let spec = chord.session.Spec { agent: "codex", command: .Argv { argv: ["x"] }, cwd: "/w", model: named(its.model), mode: named(its.mode) }
+        r.s.placed(look.ask, .Ok(move spec), NOW, .Some(chord.cli.scripted("x")))
+    }
+    r.heard()
+}
+
+priv fn Rig.show_offer(mut r: Rig, proc: u64, offered: str) {
+    let _ = r.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    let _ = r.agent(proc, "\"id\":1,\"result\":{\"sessionId\":\"a\",$offered}")
+}
+
+priv fn Rig.tell_options(mut r: Rig, proc: u64, values: str) {
+    let _ = r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"config_option_update\",$values}}")
+}
+
+priv fn Rig.sent_prompt(r: Rig) -> bool { r.agents.any({ each => each.contains("\"session/prompt\"") }) }
+
+test "order: a null value cannot confirm a change and leaves a previous confirmation alone" {
+    for confirmed in [false, true] {
+        let r = lobby()
+        let _ = r.request_start(1, order("codex", .None, .Some("ask")))
+        let proc = r.s.entries[0].app.procs[0]
+        r.show_offer(proc, selects([("permission", "\"full\"")]))
+        let yes = selects([("permission", "\"ask\"")])
+        if confirmed { r.tell_options(proc, yes) }
+        let blank = selects([("permission", "null")], false)
+        let answer = r.agent(proc, "\"id\":2,\"result\":{$blank}")
+        if !confirmed {
+            assert answer.contains("\"id\":1,\"error\"") && answer.contains("Could not start in ask mode") && !r.sent_prompt()
+            continue
+        }
+        assert answer.contains("\"sessionId\":\"a\"")
+        let _ = r.says(prompts(7))
+        assert r.sent_prompt()
+    }
+}
+
+test "order: a legacy model success does not cover a later model change before the first prompt" {
+    let r = lobby()
+    let _ = r.request_start(1, order("codex", .Some("small")))
+    let proc = r.s.entries[0].app.procs[0]
+    r.show_offer(proc, older())
+    assert r.agents.any({ each => each.contains("session/set_model") })
+    assert r.agent(proc, "\"id\":2,\"result\":{}").contains("\"sessionId\":\"a\"")
+    let changed = options("big", "")
+    r.tell_options(proc, changed)
+    let refused = r.says(prompts(7))
+    assert !r.sent_prompt() && refused.contains("\"id\":7,\"error\"") && refused.contains("Could not start on small")
+}
+
+test "lobby: withdrawing the first caller leaves a later reader and its model's modes" {
+    let r = lobby()
+    for id in 1..=2 { r.s.call(id, .ListAgents { agent: .Some("codex") }, NOW) }
+    r.s.uncall(1, NOW)
+    let at = r.s.at_lobby() ?? 9
+    let proc = r.s.resting[at].procs[0]
+    r.show_offer(proc, options("big", "ask"))
+    let _ = r.ends(proc)
+    assert r.s.told.len() == 1 && r.s.told[0].0 == 2 && r.s.told[0].1 is .Agents { .. }
+    assert r.request_start(3, order("codex", .Some("big"), .Some("plan"))).contains("codex has no mode plan")
+    assert r.request_start(4, order("codex", .Some("small"), .Some("plan"))).is_empty() && r.s.entries.len() == 1
+}

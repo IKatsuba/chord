@@ -1,0 +1,29 @@
+namespace chord.upgrading
+
+/// End the handshake after the client's first bytes. Only the client can
+/// close the other half of the connection returned by http.Tls.connect.
+priv fn saw_client_close(listener: std.os.Fd) -> bool needs { std.sys.Net, std.sys.Poll } {
+    let peer = came(listener) catch { std.sys.IoError { .. } => return false }
+    defer { let _ = try std.sys.Net.close(move peer) }
+    let bytes = std.bytes.Bytes.new()
+    if !comes(peer) || (std.sys.Net.recv_upto(peer, mut bytes, 4096) ?? 0) == 0 { return false }
+    std.sys.Net.shutdown_write(peer) catch { std.sys.IoError { .. } => return false }
+    while comes(peer) {
+        let n = std.sys.Net.recv_upto(peer, mut bytes, 4096) catch { std.sys.IoError { .. } => return false }
+        if n == 0 { return true }
+    }
+    false
+}
+
+test "exchange: the client closes the socket returned by a failed TLS handshake" {
+    provide { std.os.Libc, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } { provide { std.sys.TlsRoots.Test, std.sys.Net = Simulated } { provide { Literal, tls.Unaudited, http.tls.Live } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer { let _ = try std.sys.Net.close(move listener) }
+        let port = std.sys.Net.local_port(listener)?
+        scope {
+            let t = fork { saw_client_close(listener) }
+            let _ = outcome("https://127.0.0.1:$port/", chord.host.Environment.of([]))
+            assert std.tasks.Task.join_ok(move t)
+        }
+    } } }
+}

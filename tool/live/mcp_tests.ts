@@ -6,7 +6,7 @@ import { approved, folder, named, run as inHome } from "./walled.ts";
 const chord = () => named(`${Deno.args[0]}/bin/ours`, "ours"), build = () => approved(`${Deno.args[0]}/bin/ours`, "ours");
 const WAIT_MS = 1500, LIMIT_MS = 20_000;
 
-// SLOW answers after the wait, ASK wants a permission first, HANG never ends its turn, NEST starts a `chord mcp` of its own without the variable that says it is below one.
+// SLOW answers after the wait, ASK wants a permission first, HANG never ends its turn. LOG has what it was asked for by name alone: a line of chord's may hold a key.
 const agent = String.raw`#!/bin/sh
 echo $$ >> "$LOG.pid"
 says() { printf '%s\n' "$1"; }
@@ -14,25 +14,23 @@ chunk() { says '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId"
 ends() { says '{"jsonrpc":"2.0","id":'"$1"',"result":{"stopReason":"end_turn"}}'; }
 echo "depth $CHORD_MCP_DEPTH" >> "$LOG"
 while read -r line; do
-  printf '%s\n' "$line" >> "$LOG"
   id=${"$"}{line#*'"id":'}; id=${"$"}{id%%[!0-9]*}
   case $line in
     *'"method":"initialize"'*) says '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":1}}';;
     *'"method":"session/new"'*) says '{"jsonrpc":"2.0","id":'"$id"',"result":{"sessionId":"s","modes":{"currentModeId":"ask","availableModes":[{"id":"ask","name":"Ask"},{"id":"full","name":"Full"}]}}}';;
-    *'"method":"session/set_mode"'*) says '{"jsonrpc":"2.0","id":'"$id"',"error":{"code":-32000,"message":"Not here"}}';;
+    *'"method":"session/set_mode"'*) echo set_mode >> "$LOG"; says '{"jsonrpc":"2.0","id":'"$id"',"error":{"code":-32000,"message":"Not here"}}';;
     *'"method":"session/prompt"'*)
       turn=$id
+      echo prompt >> "$LOG"
       case $line in
         *SLOW*) sleep 3; chunk slow; ends $turn;;
         *HANG*) ;;
         *ASK*) says '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","title":"Run it","rawInput":{"command":"npm test"}},"options":[{"optionId":"y","name":"Yes","kind":"allow_once"},{"optionId":"n","name":"No","kind":"reject_once"}]}}';;
-        *NEST*) unset CHORD_MCP_DEPTH; "$OURS" mcp --agent-command "$0" < nested > inner 2> wrong; cat inner >> "$LOG.inner"; chunk nested; ends $turn;;
         *) chunk hi; ends $turn;;
       esac;;
     *'"id":77'*) case $line in *'"optionId":"y"'*) chunk yes;; *) chunk no;; esac; ends $turn;;
   esac
 done
-echo end >> "$LOG"
 `;
 
 const line = (id: number | undefined, method: string, params: unknown) => JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
@@ -51,6 +49,10 @@ async function alive(p: Place, pid: number) {
   if (code > 1 || stderr.length) throw new Error(`ps: ${code}, ${new TextDecoder().decode(stderr)}`);
   return new TextDecoder().decode(stdout).includes(`${p.at}/agent`);
 }
+
+// All but the end of a line and a tab, and those that are not seen or turn the order of a text.
+// deno-lint-ignore no-control-regex
+const CONTROLS = /[\0-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
 
 /** A client that writes lines and waits for the answers to them. */
 function client(child: Deno.ChildProcess) {
@@ -79,19 +81,31 @@ function client(child: Deno.ChildProcess) {
     answer: async (id: number) => { const { result } = await until((m) => m.id === id && !m.method); return { ...result.structuredContent, failed: result.isError === true }; },
     asked: () => until((m) => m.method === "elicitation/create"),
     has: (id: number) => came.some((m) => m.id === id && !m.method),
-    over: async () => { while (!over) await more(); const { code, signal } = await child.status; return { status: signal ?? code, err: await err }; },
+    /** How it ended. What came last is a whole line, and stderr has nothing that a terminal obeys: that it has is said, and not what. */
+    over: async () => {
+      while (!over) await more();
+      if (part) throw new Error(`stdout ends within a line, after ${part.length} characters of it`);
+      if (CONTROLS.test(await err)) throw new Error("stderr has a control character");
+      const { code, signal } = await child.status;
+      return { status: signal ?? code };
+    },
   };
 }
 
-/** One `chord mcp` with a client that said hello. When `body` is over the client goes, chord ends with `status`, and no agent is left. */
-const served = (body: (c: Client, p: Place) => Promise<void>, can: unknown = {}, more: Record<string, string> = {}, status: number | string = 0) => folder((root) => inHome(root, async (its) => {
+/** One `chord mcp` with a client that said hello, started by a shell called `above mcp` where that is named. When `body` is over the client goes, chord ends with `status`, and no agent is left. */
+const served = (body: (c: Client, p: Place) => Promise<void>, can: unknown = {}, more: Record<string, string> = {}, status: number | string = 0, above = "") => folder((root) => inHome(root, async (its) => {
   const at = its.at, log = `${at}/log`;
   await Deno.writeTextFile(`${at}/agent`, agent, { mode: 0o755 });
   await Deno.writeTextFile(log, "");
   await Deno.writeTextFile(`${log}.pid`, "");
-  await Deno.writeTextFile(`${at}/work/nested`, hello({}) + opens(1, "hi") + call(2, "list_sessions", {}));
   const p = { at, log: () => Deno.readTextFile(log), pids: async () => (await Deno.readTextFile(`${log}.pid`)).split("\n").filter(Boolean).map(Number) };
-  const c = client(its.started(new Deno.Command("/bin/sh", { args: ["-c", its.line("", "", build()), chord(), "mcp", "--agent-command", `${at}/agent`, "--wait-ms", String(WAIT_MS)], cwd: `${at}/work`, env: { ...its.env, LOG: log, OURS: chord(), ...more }, clearEnv: true, stdin: "piped", stdout: "piped", stderr: "piped" }).spawn(), LIMIT_MS));
+  const start = its.line("", "", build());
+  // That shell waits for the one that becomes chord, which is checked and walled as any other.
+  if (above) {
+    await Deno.symlink("/bin/sh", `${at}/${above}`);
+    await Deno.writeTextFile(`${at}/work/mcp`, `/bin/sh -c '${start.replaceAll("'", "'\\''")}' "$@"\nexit $?\n`);
+  }
+  const c = client(its.started(new Deno.Command(above ? `${at}/${above}` : "/bin/sh", { args: [...above ? ["mcp"] : ["-c", start], chord(), "mcp", "--agent-command", `${at}/agent`, "--wait-ms", String(WAIT_MS)], cwd: `${at}/work`, env: { ...its.env, LOG: log, ...more }, clearEnv: true, stdin: "piped", stdout: "piped", stderr: "piped" }).spawn(), LIMIT_MS));
   await c.says(hello(can));
   await body(c, p);
   if (status === 0) await c.ends();
@@ -160,7 +174,7 @@ Deno.test("mcp: an agent that refuses the mode of the call never has the prompt"
     await c.says(opens(1, "go", { mode: "full" }));
     same((await c.answer(1)).failed, true, "the opening");
     const log = await p.log();
-    same([log.includes('"session/set_mode"'), log.includes('"session/prompt"')], [true, false], "what the agent hears");
+    same([log.includes("set_mode\n"), log.includes("prompt\n")], [true, false], "what the agent hears");
   }));
 
 const BELOW = "This chord mcp was started by an agent that chord mcp opened, so it opens no agents.";
@@ -172,15 +186,14 @@ Deno.test("mcp: one with the variable of another opens nothing and serves the re
     same(await p.pids(), [], "the agents");
   }, {}, { CHORD_MCP_DEPTH: "1" }));
 
-Deno.test("mcp: one that an agent of another starts opens nothing, also without the variable", () =>
-  served(async (c, p) => {
-    await c.says(opens(1, "NEST"));
-    const first = await c.answer(1), its = first.state === "working" ? await settled(c, 2) : first;
-    same(replies(its), ["nested"], "the reply");
-    const inner = (await Deno.readTextFile(`${p.at}/log.inner`)).split("\n").filter(Boolean).map((l) => JSON.parse(l));
-    same(inner.find((m) => m.id === 1)?.result.structuredContent.error.startsWith(BELOW), true, `the inner one, which said ${JSON.stringify(inner)}`);
-    same((await p.pids()).length, 1, "the agents");
-  }));
+for (const [above, is] of [["chord-above", true], ["above", false]] as const) {
+  Deno.test(`mcp: without the variable, one whose parent is called "${above} mcp" ${is ? "opens nothing" : "opens an agent"}`, () =>
+    served(async (c, p) => {
+      await c.says(opens(1, "go"));
+      const its = await c.answer(1);
+      same([its.failed, its.error?.startsWith(BELOW) ?? false, (await p.pids()).length], is ? [true, true, 0] : [false, false, 1], "the answer and the agents");
+    }, {}, {}, 0, above));
+}
 
 Deno.test("mcp: a client that goes while a turn runs leaves no agent, and chord ends well", () =>
   served(async (c, p) => {

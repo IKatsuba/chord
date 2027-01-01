@@ -52,7 +52,7 @@ test "display: what is one character to the eye is one glyph, in the style that 
 }
 
 test "display: the gap before a letter has no look of its own" {
-    let marked = tui.Style { background: tui.Color.hex(0x47e7a5), underline: true }
+    let marked = tui.Style { background: ui.tokens.PackedColor.hex(0x47e7a5), underline: true }
     let s = Styled.of("T", marked)
     s.push("T", marked)
     let r = Rows {}

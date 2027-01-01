@@ -1,6 +1,6 @@
 namespace cellkit
 
-priv fn toned(n: u8) -> tui.Style { tui.Style { foreground: tui.Color.palette(n) } }
+priv fn toned(n: u8) -> tui.Style { tui.Style { foreground: ui.tokens.PackedColor.palette(n) } }
 
 test "a label names a language by its first word, a path by its extension or whole name" {
     assert label_language(" TS twoslash") == .WebScript

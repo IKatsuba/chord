@@ -89,7 +89,7 @@ priv fn Offers.first_shown(o: Offers) -> u64 {
 pub fn Offers.paint(o: Offers, mut g: terminal.Grid, x: u64, y: u64, width: u64, lead: str, text: tui.Style, lit: tui.Style) {
     let shown = o.height()
     if shown == 0 || width == 0 { return }
-    terminal.fill_rect(mut g, terminal.rect(x, y, width, shown + 1), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    terminal.fill_rect(mut g, terminal.rect(x, y, width, shown + 1), std.text.Char(32), tui.to_term_style(ui.tokens.PackedColor.default(), ui.tokens.PackedColor.default(), 0))
     let inner = width.saturating_sub(4)
     let widest: u64 = 0
     for each in o.found { widest = std.num.max(widest, cellkit.width.cells(o.offers[each.index].name)) }

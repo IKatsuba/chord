@@ -6,6 +6,7 @@ Package {
     deps: [
         Dep { name: "chord_core", source: .Path { path: "../../core" } },
         Dep { name: "chord", source: .Path { path: "../../app" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+        Dep { name: "semver", source: .Blood },
     ]
     ffi: Ffi {}
 }

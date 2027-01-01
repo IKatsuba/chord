@@ -79,7 +79,7 @@ test "scroll: what of each part is in sight, and the bar beside them" {
     let s = scrolled(4, 8, 3)
     let g = terminal.new_grid(16, 6)
     s.paint(sheet, mut g, 1, 1)
-    s.paint_bar(mut g, 15, 1, tui.Style { foreground: tui.Color.hex(0x8a8478) })
+    s.paint_bar(mut g, 15, 1, tui.Style { foreground: ui.tokens.PackedColor.hex(0x8a8478) })
     let drawn = golden(g)
     assert drawn.starts_with("\n left 3right 0\n left 4right 1\n       right 2 ┃\n       right 3 ┃\n\n")
     assert drawn.contains("3:15-16 #8a8478")

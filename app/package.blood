@@ -1,20 +1,19 @@
 Package {
     name: "chord"
     version: "0.1.0"
-    entry: "chord.main"
     deps: [
         Dep { name: "chord_core", source: .Path { path: "../core" } },
         Dep { name: "cells", source: .Path { path: "../cells" } },
         Dep { name: "cellkit", source: .Path { path: "../cellkit" }, caps: [.Env], allow_ffi: true },
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
         Dep { name: "http.tls", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "tls", source: .Blood, caps: [.Fs] },
         Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true },
         Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true },
         Dep { name: "syntax", source: .Blood },
         Dep { name: "ui.tokens", source: .Blood },
     ]
     test_deps: [
-        Dep { name: "tls", source: .Blood, caps: [.Fs] },
         Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] },
     ]
     ffi: Ffi { symbols: ["posix_spawn", "execv", "posix_spawn_file_actions_addchdir_np", "strerror", "tcgetattr", "tcsetattr", "tcflush", "getsid", "realpath", "select", "socketpair", "dup2", "getppid", "syscall", "timerfd_create", "timerfd_settime", "prctl", "sigtimedwait", "proc_pidinfo", "proc_listallpids", "proc_listpgrppids", "getpgrp", "getpgid", "tcgetpgrp", "dlsym", "@indirect"] }

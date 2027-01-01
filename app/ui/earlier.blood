@@ -140,7 +140,7 @@ fn EarlierList.framed(mut l: EarlierList, turn: str, leave: str, look: Look, wid
 
     // In one with no cell inside the title and the hint have a row each, and are not seen.
     let out = Framed { width, height: std.num.min((if width > 4 { 3 + title.len() + foot.len() } else { 5 }) + shown, room) }
-    let edge = if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }
+    let edge = if look.permission.foreground == (ui.tokens.PackedColor.default()) { look.dim } else { look.permission }
     out.plate(box_rows(width, out.height, edge), 0, 0, out.height, width)
     let across = std.num.min(inside, width.saturating_sub(4))
     let y = 1 + title.len()

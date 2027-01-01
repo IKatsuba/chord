@@ -30,7 +30,7 @@ fn state(name: str, agent: str, wall: i64) -> chord.limits.Begun {
 }
 
 /// The registry at the address of the variable, which must be this machine's; without one nothing is asked. Beyond the address it is `Npm`.
-pub layer Loopback: chord.upgrading.Registry needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.TlsRoots, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+pub layer Loopback: chord.upgrading.Registry needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.TlsRoots, std.sys.Poll, std.sys.Clock, std.sys.Random } {
     fn read(running: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead } {
         let base = std.sys.Env.var("CHORD_FAKE_REGISTRY") ?? ""
         if !is_of_this_machine(base) { fail chord.upgrade.not_read("CHORD_FAKE_REGISTRY is no http://127.0.0.1:PORT/") }

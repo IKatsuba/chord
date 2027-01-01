@@ -6,7 +6,7 @@ test "offers draw a dim inset rule and clear only their part of the grid" {
     o.fit(1)
     for width in [0u64, 1, 2, 3, 5, 12, 80, 120] {
         let g = terminal.new_grid(width + 2, 4)
-        terminal.fill_rect(mut g, terminal.rect(0, 0, g.cols, g.rows), std.text.Char(35), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+        terminal.fill_rect(mut g, terminal.rect(0, 0, g.cols, g.rows), std.text.Char(35), tui.to_term_style(ui.tokens.PackedColor.default(), ui.tokens.PackedColor.default(), 0))
         o.paint(mut g, 1, 1, width, "/", tui.Style { dim: true }, tui.Style { bold: true })
         for x in 0..g.cols {
             assert terminal.cell_text(g, x, 0) == "#" && terminal.cell_text(g, x, 3) == "#"

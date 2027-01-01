@@ -57,7 +57,7 @@ pub fn Hits.turn(mut h: Hits, rows: u64, is_up: bool) -> bool {
 pub fn Hits.paint(h: Hits, mut g: terminal.Grid, x: u64, y: u64, width: u64, names: [str], text: tui.Style, lit: tui.Style, other: |u64| -> tui.Style) {
     let height = h.height()
     if height == 0 || width == 0 { return }
-    terminal.fill_rect(mut g, terminal.rect(x, y, width, height + 1), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    terminal.fill_rect(mut g, terminal.rect(x, y, width, height + 1), std.text.Char(32), tui.to_term_style(ui.tokens.PackedColor.default(), ui.tokens.PackedColor.default(), 0))
     let inside = width.saturating_sub(4)
     let r = Rows {}
     r.row()

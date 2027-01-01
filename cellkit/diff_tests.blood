@@ -54,7 +54,7 @@ test "a diff is one text to copy, whole where it wraps, without numbers, signs a
 }
 
 test "the tint starts after the indent and fills wrapped rows" {
-    let green = tui.Color.palette(2)
+    let green = ui.tokens.PackedColor.palette(2)
     let r = Rows {}
     diff_rows(mut r, Changes.of("", "one two three"), .Plain, 12, DiffLook { added_fill: green, indent: 2 })
     assert r.len() == 3

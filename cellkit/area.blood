@@ -448,7 +448,7 @@ priv fn Area.edge(a: Area, at: u64) -> u64 { if at == 0 { 0 } else { cells.graph
 /// Draws the rows shown at `(x, y)`, what is selected on `ink`, or in reverse where that is unset, and `marks`, one after another, in
 /// reverse: a grapheme goes by its first byte. An escape sequence in the
 /// text is not drawn, yet its characters have their cells: what follows it on the row stands left of where the caret has it.
-pub fn Area.paint(a: Area, mut g: terminal.Grid, x: u64, y: u64, style: tui.Style = tui.Style {}, ink: tui.Color = tui.Color {}, marks: Vec<(u64, u64)> = []) {
+pub fn Area.paint(a: Area, mut g: terminal.Grid, x: u64, y: u64, style: tui.Style = tui.Style {}, ink: ui.tokens.PackedColor = ui.tokens.PackedColor.default(), marks: Vec<(u64, u64)> = []) {
     let r = Rows {}
     let picked = a.range()
     for i in 0..a.height() {
@@ -468,7 +468,7 @@ pub fn Area.paint(a: Area, mut g: terminal.Grid, x: u64, y: u64, style: tui.Styl
                 let right = std.num.min(a.edge(end), row.to)
                 if left >= right { continue }
                 line.push(a.text[at..left], style)
-                line.push(a.text[left..right], picked_style(style, tui.Color {}))
+                line.push(a.text[left..right], picked_style(style, ui.tokens.PackedColor.default()))
                 at = right
             }
             line.push(a.text[at..row.to], style)

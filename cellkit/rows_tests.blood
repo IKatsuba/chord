@@ -144,7 +144,7 @@ test "a selection shows on whole graphemes, a tab among them, and on nothing bes
     assert reversed(g) == "..xxxxxxx.."
     r.paint(mut g, 0, 0, 0, 11, range: Range { from: 2, to: 3 })
     assert reversed(g) == "...xx......"
-    let ink = tui.Color { raw: terminal.pack_color(terminal.ansi(4)) }
+    let ink = ui.tokens.PackedColor.from_raw(terminal.pack_color(terminal.ansi(4)))
     r.paint(mut g, 0, 0, 0, 11, range: Range { from: 0, to: 1 }, ink: ink)
     assert reversed(g) == "..........." && terminal.cell_style(g, 2, 0).bg == terminal.ansi(4)
     // Text already in reverse shows it by not being so.
@@ -171,7 +171,7 @@ test "a mark without a cell is a styled space at the end of its row, and nothing
 }
 
 test "a tint fills its row from its cell to the edge, under text without a background" {
-    let fill = tui.Color { raw: terminal.pack_color(terminal.ansi(2)) }
+    let fill = ui.tokens.PackedColor.from_raw(terminal.pack_color(terminal.ansi(2)))
     let r = laid(Styled.of("abc"), 4, Flow { fill, fill_from: 1 })
     let g = terminal.new_grid(6, 1)
     r.paint(mut g, 0, 1, 0, 4)
@@ -367,15 +367,15 @@ test "marks in an area are in reverse, a grapheme by its first byte, also where 
     let a = Area.new("ab e\u{301}f")
     a.fit(3, 9)
     let g = terminal.new_grid(8, 2)
-    a.paint(mut g, 0, 0, tui.Style {}, tui.Color {}, [(1, 4), (5, 7)])
+    a.paint(mut g, 0, 0, tui.Style {}, ui.tokens.PackedColor.default(), [(1, 4), (5, 7)])
     assert line_of(g, 0).starts_with("ab") && reversed(g).starts_with(".x")
     let b = Area.new("e\u{301}f")
     b.fit(8, 9)
     let first = terminal.new_grid(4, 1)
-    b.paint(mut first, 0, 0, tui.Style {}, tui.Color {}, [(0, 1)])
+    b.paint(mut first, 0, 0, tui.Style {}, ui.tokens.PackedColor.default(), [(0, 1)])
     assert reversed(first) == "x..."
     let second = terminal.new_grid(4, 1)
-    b.paint(mut second, 0, 0, tui.Style {}, tui.Color {}, [(1, 3)])
+    b.paint(mut second, 0, 0, tui.Style {}, ui.tokens.PackedColor.default(), [(1, 3)])
     assert reversed(second) == "...."
 }
 
@@ -420,7 +420,7 @@ test "a block of code in nested rows is where it is drawn, its links lead on, an
     let b = Body { width: 20 }
     markdown(mut b, "a\n\n```ts\nx\n```", Look {})
     let tinted = Rows {}
-    tinted.text(Styled.of("t", tui.Style {}, "http://a.b"), 9, Styled {}, Styled {}, Flow { fill: tui.Color.ansi(1), fill_from: 3 })
+    tinted.text(Styled.of("t", tui.Style {}, "http://a.b"), 9, Styled {}, Styled {}, Flow { fill: ui.tokens.PackedColor.ansi(1), fill_from: 3 })
     let r = Rows {}
     r.text(Styled.of("b", tui.Style {}, "http://c.d"), 9)
     r.nest(b.rows, Styled.of("  "))

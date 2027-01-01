@@ -11,19 +11,19 @@ priv fn spans(s: Styled) -> Vec<(str, tui.Style)> {
 }
 
 test "SGR turns into styles, and every other sequence goes" {
-    let red = tui.Style { bold: true, foreground: tui.Color.ansi(1) }
+    let red = tui.Style { bold: true, foreground: ui.tokens.PackedColor.ansi(1) }
     assert spans(Styled.ansi("a\u{1B}[1;31mb\u{1B}[0mc")) == [("a", tui.Style {}), ("b", red), ("c", tui.Style {})]
     assert spans(Styled.ansi("\u{1B}[Ka\u{1B}]0;title\u{7}b\u{1B}[38:5:1mc")) == [("abc", tui.Style {})]
 }
 
 test "the style a text is drawn in stays under its own" {
-    let dim = tui.Style { dim: true, foreground: tui.Color.ansi(4) }
-    let red = tui.Style { dim: true, foreground: tui.Color.ansi(1) }
+    let dim = tui.Style { dim: true, foreground: ui.tokens.PackedColor.ansi(4) }
+    let red = tui.Style { dim: true, foreground: ui.tokens.PackedColor.ansi(1) }
     assert spans(Styled.ansi("a\u{1B}[31mb\u{1B}[22;39mc", dim)) == [("a", dim), ("b", red), ("c", dim)]
 }
 
 test "a style goes on over a line feed, and ends with what is pushed" {
-    let red = tui.Style { foreground: tui.Color.ansi(1) }
+    let red = tui.Style { foreground: ui.tokens.PackedColor.ansi(1) }
     let s = Styled.ansi("\u{1B}[31ma\nb")
     s.push_ansi("c")
     assert spans(s) == [("a\nb", red), ("c", tui.Style {})]

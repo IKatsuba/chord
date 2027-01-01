@@ -150,7 +150,7 @@ pub fn run<S: std.Storable, Msg: std.Portable + std.Clone + std.Storable>(
     away: |mut S| -> (),
     leaving: |mut S, Why| -> (),
     move first: Cues = Cues {},
-) -> End needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Clock } {
+) -> End needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Clock, std.sys.Env } {
     let had = false
     let cues = move first
     let quiet = tui.RunConfig { mouse: false, ..config.clone() }

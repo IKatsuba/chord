@@ -204,7 +204,7 @@ pub fn Palette.paint(p: Palette, mut g: terminal.Grid, box: PaletteBox, look: Pa
     let lines = if p.found.is_empty() { [] } else { p.lines(p.top) }
     let height = p.height(box)
     if box.width == 0 || height == 0 { return .None }
-    terminal.fill_rect(mut g, terminal.rect(box.x, box.y, box.width, height), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+    terminal.fill_rect(mut g, terminal.rect(box.x, box.y, box.width, height), std.text.Char(32), tui.to_term_style(ui.tokens.PackedColor.default(), ui.tokens.PackedColor.default(), 0))
     // No room for a frame.
     if box.width < 2 || height < 2 { return .None }
     let end = box.y + height - 1

@@ -141,4 +141,4 @@ fn Window.plate_search(mut w: Window, look: Look) {
 }
 
 /// Draws the box's text at `(x, y)`, every place of it that has the query in reverse.
-fn Searching.paint(s: Searching, mut g: terminal.Grid, x: u64, y: u64) { s.box.paint(mut g, x, y, .{}, .{}, if s.of.found.is_some() { s.of.hits(s.box.text()) } else { [] }) }
+fn Searching.paint(s: Searching, mut g: terminal.Grid, x: u64, y: u64) { s.box.paint(mut g, x, y, .{}, ui.tokens.PackedColor.default(), if s.of.found.is_some() { s.of.hits(s.box.text()) } else { [] }) }

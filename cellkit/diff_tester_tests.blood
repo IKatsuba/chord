@@ -43,8 +43,8 @@ test "a limit on a gap leaves the same copy across widths even when the gutter c
 }
 
 test "both tints reach the right inset on every continuation without covering the indent" {
-    let red = tui.Color { raw: terminal.pack_color(terminal.ansi(1)) }
-    let green = tui.Color { raw: terminal.pack_color(terminal.ansi(2)) }
+    let red = ui.tokens.PackedColor.from_raw(terminal.pack_color(terminal.ansi(1)))
+    let green = ui.tokens.PackedColor.from_raw(terminal.pack_color(terminal.ansi(2)))
     let r = Rows {}
     let c = Changes.of("ab\tcd efgh", "ab\tcd \u{1B}[31m漢👩‍💻\u{1B}[0m")
     diff_rows(mut r, c, .Plain, 12, DiffLook { indent: 2, inset_right: 2, added_fill: green, removed_fill: red })

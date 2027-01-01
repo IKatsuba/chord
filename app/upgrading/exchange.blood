@@ -22,7 +22,7 @@ struct Proxy { host: str, port: u16, login: Option<str> }
 struct Answer { status: u16, headers: str, body: Vec<u8> }
 
 /// `agent` is who asks; `way` says through which proxy a host is reached. Follows redirects, also to another host or from https to http, as the Dart app does.
-fn fetched(address: str, agent: str, way: (str, bool) -> std.Result<Option<Proxy>, Unread>) -> Answer needs { http.HostLookup, http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
+fn fetched(address: str, agent: str, way: (str, bool) -> std.Result<Option<Proxy>, Unread>) -> Answer needs { std.os.Libc, http.HostLookup, http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
     let url = http.parse_url(address) catch { http.BadUrl { .. } => fail Unread { why: "bad url $address" } }
     let seen: Vec<str> = []
     loop {
@@ -46,7 +46,7 @@ fn field(headers: str, name: str) -> Option<str> {
 }
 
 /// One request on a connection of its own.
-priv fn asked(url: http.Url, agent: str, way: (str, bool) -> std.Result<Option<Proxy>, Unread>) -> Answer needs { http.HostLookup, http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
+priv fn asked(url: http.Url, agent: str, way: (str, bool) -> std.Result<Option<Proxy>, Unread>) -> Answer needs { std.os.Libc, http.HostLookup, http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
     let is_secure = url.scheme is .Https
     let host = bare(url.host)
     let proxy = way(host, is_secure)?
@@ -73,7 +73,7 @@ priv fn asked(url: http.Url, agent: str, way: (str, bool) -> std.Result<Option<P
 }
 
 /// The request and its answer on the connection as it is, which stays open; with `is_head` no more of the answer than its head.
-priv fn plainly(fd: i32, request: str, is_head: bool) -> std.Result<Answer, Unread> needs { std.sys.Net, std.sys.Poll } {
+priv fn plainly(fd: i32, request: str, is_head: bool) -> std.Result<Answer, Unread> needs { std.os.Libc, std.sys.Net, std.sys.Poll } {
     let socket = std.os.from_raw(fd)
     let got = try {
         std.sys.Net.send(socket, request) catch { e => fail told(e) }
@@ -89,14 +89,16 @@ priv fn plainly(fd: i32, request: str, is_head: bool) -> std.Result<Answer, Unre
 }
 
 /// The same under TLS. The package checks the chain up to the system's roots and that the certificate is `host`'s. The connection is closed.
-priv fn secretly(fd: i32, host: str, request: str) -> Answer needs { http.Tls, std.sys.Net } fails { Unread } {
-    let opened = http.Tls.connect(fd.to_u64(), http.TlsConnectConfig { server_name: host.clone(), alpn_h2: false, timeout_ms: SILENCE / 1_000_000 }) catch {
-        e => {
-            hang_up(fd)
-            fail Unread { why: reason(e) }
+priv fn secretly(fd: i32, host: str, request: str) -> Answer needs { std.os.Libc, http.Tls, std.sys.Net } fails { Unread } {
+    let opened = http.Tls.connect(move std.os.from_raw(fd), http.TlsConnectConfig { server_name: host.clone(), alpn_h2: false, timeout_ms: SILENCE / 1_000_000 })
+    let stream = match move opened {
+        .Ok(http.TlsOpened { stream, .. }) => stream,
+        // A connection that did not come to TLS is given back open.
+        .Err(http.TlsConnectError { fd: back, error }) => {
+            std.sys.Net.close_quiet(move back)
+            fail Unread { why: reason(error) }
         },
     }
-    let http.TlsOpened { stream, .. } = move opened
     let got = try {
         let words = std.bytes.of_str(request)
         let sent: u64 = 0
@@ -140,7 +142,7 @@ priv fn wait_for(fd: i32, what: std.sys.InterestFlag) needs { std.sys.Poll } fai
     match waited { .Ok(n) => if n == 0 { fail Unread { why: SILENT } }, .Err(e) => fail told(e) }
 }
 
-priv fn hang_up(fd: i32) needs { std.sys.Net } { let _ = try std.sys.Net.close(move std.os.from_raw(fd)) }
+priv fn hang_up(fd: i32) needs { std.os.Libc, std.sys.Net } { let _ = try std.sys.Net.close(move std.os.from_raw(fd)) }
 
 priv fn told(e: std.sys.IoError) -> Unread { Unread { why: e.kind.message() } }
 
@@ -217,7 +219,7 @@ fn unpacked(move answer: Answer) -> Answer fails { Unread } {
 fn bare(host: str) -> str { if host.starts_with("[") && host.ends_with("]") { host[1..host.len() - 1].clone() } else { host.clone() } }
 
 /// Connects to the first address that answers. Each has a quarter of a second before the next is tried beside it, so that a dead one holds nothing up.
-priv fn dial(host: str, port: u16) -> i32 needs { http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
+priv fn dial(host: str, port: u16) -> i32 needs { std.os.Libc, http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
     let addresses = http.HostLookup.resolve(host) catch { _ => fail Unread { why: "Failed host lookup: '$host'" } }
     let poller = std.sys.Poll.open() catch { e => fail told(e) }
     let open: Vec<i32> = []
@@ -228,7 +230,7 @@ priv fn dial(host: str, port: u16) -> i32 needs { http.HostLookup, std.sys.Net, 
 }
 
 /// The first of them to be connected; `open` has all that were tried and not closed yet.
-priv fn race(addresses: Vec<str>, port: u16, mut poller: std.sys.Poller, mut open: Vec<i32>) -> i32 needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
+priv fn race(addresses: Vec<str>, port: u16, mut poller: std.sys.Poller, mut open: Vec<i32>) -> i32 needs { std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Unread } {
     let next: u64 = 0
     let due: u64 = 0
     let fault = Unread { why: "Failed host lookup" }
@@ -269,7 +271,7 @@ priv fn race(addresses: Vec<str>, port: u16, mut poller: std.sys.Poller, mut ope
 }
 
 /// The connection, waited for from here on; or why there is none.
-priv fn settled(raw: i32) -> i32 needs { std.sys.Net } fails { Unread } {
+priv fn settled(raw: i32) -> i32 needs { std.os.Libc, std.sys.Net } fails { Unread } {
     let socket = std.os.from_raw(raw)
     let done = try {
         std.sys.Net.connect_finish(socket)?

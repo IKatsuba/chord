@@ -41,7 +41,7 @@ fn Window.look_for_teams(mut w: Window) {
 /// `/team` and its forms. They are main's whichever agent is in front, and stand in its transcript.
 fn Window.open_team(mut w: Window, args: str, now: chord.session.Now) {
     let command = if args.is_empty() { "team" } else { "team $args" }
-    let asked = chord.teams.read_command(args, team_places())
+    let asked = chord.teams.read_command(args, chord.teams.window_places())
     if !(asked is .List) && w.key != w.app.teller.roster.main_key() && !w.teams.has_told {
         w.teams.has_told = true
         w.note = "/team talks to main"
@@ -57,8 +57,8 @@ fn Window.open_team(mut w: Window, args: str, now: chord.session.Now) {
             w.is_beside = false
         },
         .Stop { name } => {
-            let .Some((key, members)) = w.app.run_to_stop(name) else { return w.say_team(main, command, chord.teams.no_run_words(name, team_places()), true) }
-            w.say_team(main, command, chord.teams.stopped_words(name, members, team_places()), false)
+            let .Some((key, members)) = w.app.run_to_stop(name) else { return w.say_team(main, command, chord.teams.no_run_words(name, chord.teams.window_places()), true) }
+            w.say_team(main, command, chord.teams.stopped_words(name, members, chord.teams.window_places()), false)
             w.app.close_by_person(key, now)
             w.settle(now)
         },
@@ -116,9 +116,4 @@ priv fn Window.say_team(mut w: Window, session: u64, command: str, text: str, ha
     w.told += 1
     let at = w.app.place(key)
     w.app.sessions[at].team_said("team-${w.told}", command, text, has_failed)
-}
-
-/// Where the window shows runs, for what `/team` says.
-pub fn team_places() -> chord.teams.Places {
-    chord.teams.Places { which_run: "Which run? The list under the prompt names them", closed_lead: "/resume lists it", closed_run: "/resume lists them", no_run: "the list under the prompt names them" }
 }

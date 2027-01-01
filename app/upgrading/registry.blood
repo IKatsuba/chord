@@ -7,15 +7,15 @@ const REGISTRY: str = "https://registry.npmjs.org/"
 /// Who asks, and no more: neither the version nor the machine.
 const AGENT: str = "chord"
 
-pub layer Npm: Registry needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } {
+pub layer Npm: Registry needs { std.os.Libc, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } {
     fn read(running: str) -> chord.upgrade.Versions fails { chord.upgrade.NotRead } { read_at(REGISTRY, running)? }
 }
 
 /// The versions by the registry at `base`, which ends in `/`.
-pub fn read_at(base: str, running: str) -> chord.upgrade.Versions needs { std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } fails { chord.upgrade.NotRead } {
+pub fn read_at(base: str, running: str) -> chord.upgrade.Versions needs { std.os.Libc, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Dns } fails { chord.upgrade.NotRead } {
     let channel = chord.upgrade.tag_of(running)?
     let env = chord.host.Environment.now()
-    let got = try { provide { http.DnsLookup, http.tls.Live } { fetched("$base${chord.upgrade.PACKAGE}", AGENT) { host, is_secure => try proxy_for(host, is_secure, env) }? } }
+    let got = try { provide { http.DnsLookup, tls.Unaudited, http.tls.Live } { fetched("$base${chord.upgrade.PACKAGE}", AGENT) { host, is_secure => try proxy_for(host, is_secure, env) }? } }
     let answer = match got { .Ok(answer) => answer, .Err(e) => fail chord.upgrade.not_read(e.why) }
     // Text that cannot be read is no document; the Dart app crashes there.
     answered(channel, answer.status, text_of(answer) ?? "")?

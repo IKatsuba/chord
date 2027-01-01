@@ -112,7 +112,7 @@ priv fn TeamsPicker.framed(mut p: TeamsPicker, leave: str, look: Look, cols: u64
     let body_y = 1 + title.len() + words.len() + 1
     let hint_y = if body.len() > 0 { body_y + body.len() + 1 } else { body_y }
     let out = Framed { width: cols, height: std.num.min(hint_y + 2, room) }
-    out.plate(box_rows(cols, out.height, if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }), 0, 0, out.height, cols)
+    out.plate(box_rows(cols, out.height, if look.permission.foreground == (ui.tokens.PackedColor.default()) { look.dim } else { look.permission }), 0, 0, out.height, cols)
     let (end, across) = (out.height.saturating_sub(1), std.num.min(inside, cols.saturating_sub(4)))
     let words_y = 1 + title.len()
     out.plate(move title, 2, 1, end, across)

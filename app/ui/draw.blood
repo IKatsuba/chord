@@ -475,7 +475,7 @@ priv fn Window.paint_plates(w: Window, mut g: terminal.Grid, look: Look, from: u
         let p = w.plates[i]
         if p.y >= g.rows { continue }
         // Nothing of what a plate covers shows through, not the tint of a diff's row either.
-        terminal.fill_rect(mut g, terminal.rect(p.x, p.y, p.width, p.height), std.text.Char(32), tui.to_term_style(tui.Color {}, tui.Color {}, 0))
+        terminal.fill_rect(mut g, terminal.rect(p.x, p.y, p.width, p.height), std.text.Char(32), tui.to_term_style(ui.tokens.PackedColor.default(), ui.tokens.PackedColor.default(), 0))
         for y in 0..p.height { p.rows.paint(mut g, p.from + y, p.x, p.y + y, p.width, if p.id == 0 { cellkit.Pick {} } else { w.transcript.pick(p.id, p.rows, p.from + y, look.selection) }) }
     }
 }

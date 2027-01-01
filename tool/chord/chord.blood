@@ -1,0 +1,4 @@
+/// The entry of a chord built from source.
+namespace chord
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.TlsRoots, std.sys.Poll, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } { provide { std.Unsafe } { provide { Live, chord.limits.Official, chord.upgrading.Npm, chord.upgrading.OnPath } { entered(false, false) } } }

@@ -47,7 +47,7 @@ fn Line.join(mut l: Line, other: Line, apart: u64) {
 }
 
 /// Adds the row to `rows`, over `ground`.
-fn Line.end(l: Line, mut rows: cellkit.Rows, ground: tui.Color = tui.Color {}) {
+fn Line.end(l: Line, mut rows: cellkit.Rows, ground: ui.tokens.PackedColor = ui.tokens.PackedColor.default()) {
     rows.row(ground)
     rows.prefix(l.text)
 }

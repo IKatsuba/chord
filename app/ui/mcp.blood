@@ -118,7 +118,7 @@ fn McpBody.framed(b: McpBody, leave: str, look: Look, cols: u64, room: u64, abov
     let shown = cellkit.cut_rows(room.saturating_sub(3 + below), body.len(), parts)
 
     let out = Framed { width: cols, height: std.num.min(2 + title.len() + shown + below, above) }
-    out.plate(box_rows(cols, out.height, if look.permission.foreground == (tui.Color {}) { look.dim } else { look.permission }), 0, 0, out.height, cols)
+    out.plate(box_rows(cols, out.height, if look.permission.foreground == (ui.tokens.PackedColor.default()) { look.dim } else { look.permission }), 0, 0, out.height, cols)
     let end = out.height.saturating_sub(1)
     let at = 1 + title.len()
     let width = cols.saturating_sub(4)

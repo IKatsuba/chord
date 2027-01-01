@@ -83,7 +83,7 @@ pub struct Run { pub from: u32, pub to: u32, pub at: u32 = 0, pub end: u32 = 0, 
 /// Its text stops `inset` cells before that edge, whatever stands before the text. In a frame a row without text is
 /// pointed at on the cells from `lane` up to, not with, `lane_end`, and not outside them.
 @derive(Copy, Eq)
-pub struct Row { pub first: u32, pub from: u32, pub fill: tui.Color = tui.Color {}, pub fill_from: u32 = 0, pub inset: u32 = 0, pub lane: u32 = 0, pub lane_end: u32 = 0 }
+pub struct Row { pub first: u32, pub from: u32, pub fill: ui.tokens.PackedColor = ui.tokens.PackedColor.default(), pub fill_from: u32 = 0, pub inset: u32 = 0, pub lane: u32 = 0, pub lane_end: u32 = 0 }
 
 /// What one `Rows.text` laid out: `copy[from..to]`, on rows from `row` up to, not with, `end`. The control
 /// characters left out of it are `Rows.gone` from `gone` up to `gone_end`. `is_gap`: it is on an empty row, copied though
@@ -313,7 +313,7 @@ pub struct Flow {
     /// A tab after the line's indent goes on to the next cell that `tab` divides, counted from there, as in
     /// `cellkit.width.wrapped`. For `Wrap.Ansi`.
     pub stops: bool = false
-    pub fill: tui.Color = tui.Color {}
+    pub fill: ui.tokens.PackedColor = ui.tokens.PackedColor.default()
     /// The cell the tint starts at.
     pub fill_from: u64 = 0
     /// The cells at the right that the text leaves free, with a wide character too that has no room.
@@ -321,7 +321,7 @@ pub struct Flow {
 }
 
 /// Starts a row by hand; `furniture` puts something on it.
-pub fn Rows.row(mut r: Rows, fill: tui.Color = tui.Color {}, fill_from: u64 = 0) {
+pub fn Rows.row(mut r: Rows, fill: ui.tokens.PackedColor = ui.tokens.PackedColor.default(), fill_from: u64 = 0) {
     r.rows.push(Row { first: off(r.runs.len()), from: off(r.copy.len()), fill, fill_from: off(fill_from) })
 }
 

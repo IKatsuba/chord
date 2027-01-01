@@ -42,7 +42,7 @@ test "recording page: wide, the plate stands in the middle and the bar and butto
     // It lies on cream, a cell on every side.
     let g = terminal.new_grid(205, 56)
     s.paint(mut g)
-    let cream = tui.to_term_style(tui.Color {}, colour(CREAM), 0).bg
+    let cream = tui.to_term_style(ui.tokens.PackedColor.default(), colour(CREAM), 0).bg
     for (x, y, is_cream) in [(41u64, 8u64, true), (162, 45, true), (40, 8, false), (163, 45, false), (41, 9, true), (42, 9, false), (161, 44, false)] { assert (terminal.cell_style(g, x, y).bg == cream) == is_cream }
 }
 
@@ -91,7 +91,7 @@ test "recording page: until it comes, or where it is still, the buttons stand wh
     let g = terminal.new_grid(80, 60)
     s.paint(mut g)
     // A cell of cream round the ground, as when it is there.
-    let cream = tui.to_term_style(tui.Color {}, colour(CREAM), 0).bg
+    let cream = tui.to_term_style(ui.tokens.PackedColor.default(), colour(CREAM), 0).bg
     assert [terminal.cell_style(g, x, 20).bg == cream for x in [14u64, 15, 62, 63]] == [true, false, false, true]
     assert s.under()[0] == "LOADING…" && s.under()[2] == "" && s.under()[4] == place
     assert s.screen()[59] == " p/n previous/next recording  escape index  ? keys"

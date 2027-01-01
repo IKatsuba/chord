@@ -242,7 +242,7 @@ priv fn attend(link: Link, mut c: Counter, listener: std.os.Fd, told: || -> ()) 
     let fd = listener.borrow().raw_fd()
     let config = http.Config { max_body: BODY_MAX, idle_ms: FOREVER_MS, write_ms: FOREVER_MS, queue_at_cap: true }
     let r = http.Reactor.open(config, fd, CONNECTIONS_MAX)?
-    let t = http.SocketTransport { listener: fd }
+    let t = http.SocketTransport { listener: listener.borrow() }
     defer r.close_sockets(t)
     keep(link.server_wakers, r.waker()?)
     c.news.push(.Serving { port: std.sys.Net.local_port(listener)? })

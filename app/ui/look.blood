@@ -35,7 +35,7 @@ pub struct Look {
     /// What blood mode has beside its colours, none where it is off.
     pub blood: Option<Blood> = .None
     /// What is selected; reversed where unset.
-    pub selection: tui.Color = tui.Color {}
+    pub selection: ui.tokens.PackedColor = ui.tokens.PackedColor.default()
     pub markdown: cellkit.Look = cellkit.Look { border: .{ dim: true }, has_copy: true, has_run: true }
     pub diff: cellkit.DiffLook = cellkit.DiffLook {}
 }
@@ -79,7 +79,7 @@ priv fn themed(theme: str) -> Look {
 
 /// The two other colours of a change, for who does not tell red from green.
 priv fn with_changes(diff: cellkit.DiffLook, added: u32, removed: u32, added_fill: u32, removed_fill: u32) -> cellkit.DiffLook {
-    cellkit.DiffLook { added: ink(added), removed: ink(removed), added_fill: tui.Color.hex(added_fill), removed_fill: tui.Color.hex(removed_fill), ..diff }
+    cellkit.DiffLook { added: ink(added), removed: ink(removed), added_fill: ui.tokens.PackedColor.hex(added_fill), removed_fill: ui.tokens.PackedColor.hex(removed_fill), ..diff }
 }
 
 /// The terminal's own sixteen colours, from the bright half with 8. A change has no tint, which taken from these would
@@ -87,29 +87,29 @@ priv fn with_changes(diff: cellkit.DiffLook, added: u32, removed: u32, added_fil
 priv fn sixteen(half: u8) -> Look {
     let (red, green, yellow, blue, magenta, cyan) = (own(half + 1), own(half + 2), own(half + 3), own(half + 4), own(half + 5), own(half + 6))
     let tones = cellkit.Tones { keyword: magenta, string: yellow, number: yellow, comment: own(8), title: blue, type_name: cyan, meta: blue }
-    let border: tui.Style = .{ foreground: tui.Color.palette(244) }
+    let border: tui.Style = .{ foreground: ui.tokens.PackedColor.palette(244) }
     let diff = cellkit.DiffLook { added: green, removed: red, tones }
     let unlit = green
     unlit.dim = true
-    Look { selection: tui.Color.palette(if half == 8 { 66 } else { 152 }), markdown: .{ code: blue, link: blue, border, tones, has_copy: true, has_run: true }, diff, border, accent: yellow, permission: blue, warning: yellow, error: red, success: green, at_work: unlit, agents: [blue, magenta, cyan, green, yellow, red], lit: green, unlit, plan: cyan, edits: magenta, auto: yellow, bash: magenta }
+    Look { selection: ui.tokens.PackedColor.palette(if half == 8 { 66 } else { 152 }), markdown: .{ code: blue, link: blue, border, tones, has_copy: true, has_run: true }, diff, border, accent: yellow, permission: blue, warning: yellow, error: red, success: green, at_work: unlit, agents: [blue, magenta, cyan, green, yellow, red], lit: green, unlit, plan: cyan, edits: magenta, auto: yellow, bash: magenta }
 }
 
-priv fn own(idx: u8) -> tui.Style { .{ foreground: tui.Color.ansi(idx) } }
+priv fn own(idx: u8) -> tui.Style { .{ foreground: ui.tokens.PackedColor.ansi(idx) } }
 
 priv fn dark() -> Look {
     let tones = tones_of([0xd7a6ff, 0xf2d38a, 0xffb07a, 0x8f96a0, 0x8cc8ff, 0x7fe0e8, 0xf5a3c7, 0xb4bcff])
-    let border: tui.Style = .{ foreground: tui.Color.palette(244) }
-    let diff = cellkit.DiffLook { added: ink(0x86e08a), removed: ink(0xff8e8e), added_fill: tui.Color.hex(0x1f3b24), removed_fill: tui.Color.hex(0x4a1f27), tint_text: ink(0xe4e4e4), tones, tint_tones: tones }
-    Look { selection: tui.Color.palette(66), markdown: .{ code: ink(0xb1b9f9), link: ink(0x8cc8ff), border, tones, has_copy: true, has_run: true }, diff, border, accent: ink(0x47e7a5), permission: ink(0xb1b9f9), warning: ink(0xffc107), error: ink(0xff6b80), success: ink(0x4eba65), at_work: dimmed(0x47e7a5), agents: [ink(0x6cb6ff), ink(0xc49cff), ink(0x56d4dd), ink(0x7ccf7f), ink(0xe8c95a), ink(0xf59ac6)], lit: ink(0xd2ffe4), unlit: ink(0x0a7470), mark: .Dark, plan: ink(0x48968c), edits: ink(0xaf87ff), auto: ink(0xffd700), bash: ink(0xfd5db1) }
+    let border: tui.Style = .{ foreground: ui.tokens.PackedColor.palette(244) }
+    let diff = cellkit.DiffLook { added: ink(0x86e08a), removed: ink(0xff8e8e), added_fill: ui.tokens.PackedColor.hex(0x1f3b24), removed_fill: ui.tokens.PackedColor.hex(0x4a1f27), tint_text: ink(0xe4e4e4), tones, tint_tones: tones }
+    Look { selection: ui.tokens.PackedColor.palette(66), markdown: .{ code: ink(0xb1b9f9), link: ink(0x8cc8ff), border, tones, has_copy: true, has_run: true }, diff, border, accent: ink(0x47e7a5), permission: ink(0xb1b9f9), warning: ink(0xffc107), error: ink(0xff6b80), success: ink(0x4eba65), at_work: dimmed(0x47e7a5), agents: [ink(0x6cb6ff), ink(0xc49cff), ink(0x56d4dd), ink(0x7ccf7f), ink(0xe8c95a), ink(0xf59ac6)], lit: ink(0xd2ffe4), unlit: ink(0x0a7470), mark: .Dark, plan: ink(0x48968c), edits: ink(0xaf87ff), auto: ink(0xffd700), bash: ink(0xfd5db1) }
 }
 
 priv fn light() -> Look {
     let tones = tones_of([0x8250df, 0x7d5200, 0xa94800, 0x6e7781, 0x0b5cad, 0x00727a, 0xb0306f, 0x4a50c4])
     // A step darker on every pale tint.
     let tint_tones = tones_of([0x7a45d0, 0x6e4900, 0x9a4200, 0x626b75, 0x0a55a0, 0x00666d, 0xa32a66, 0x4248b5])
-    let border: tui.Style = .{ foreground: tui.Color.palette(244) }
-    let diff = cellkit.DiffLook { added: ink(0x17702f), removed: ink(0xc4162a), added_fill: tui.Color.hex(0xdcf5e0), removed_fill: tui.Color.hex(0xfde2e2), tint_text: ink(0x1f2328), tones, tint_tones }
-    Look { selection: tui.Color.palette(152), markdown: .{ code: ink(0x4a5ae0), link: ink(0x0b5cad), border, tones, has_copy: true, has_run: true }, diff, border, accent: ink(0x147d55), permission: ink(0x4a5ae0), warning: ink(0x8a5a00), error: ink(0xc4162a), success: ink(0x2c7a39), at_work: dimmed(0x147d55), agents: [ink(0x0a5bc4), ink(0x7a3fd6), ink(0x00727a), ink(0x2c7a39), ink(0x8a6100), ink(0xb0306f)], lit: ink(0x1e9a5e), unlit: ink(0x0a5e57), mark: .Light, plan: ink(0x006b66), edits: ink(0x7a3fd6), auto: ink(0x8a6100), bash: ink(0xd1006f) }
+    let border: tui.Style = .{ foreground: ui.tokens.PackedColor.palette(244) }
+    let diff = cellkit.DiffLook { added: ink(0x17702f), removed: ink(0xc4162a), added_fill: ui.tokens.PackedColor.hex(0xdcf5e0), removed_fill: ui.tokens.PackedColor.hex(0xfde2e2), tint_text: ink(0x1f2328), tones, tint_tones }
+    Look { selection: ui.tokens.PackedColor.palette(152), markdown: .{ code: ink(0x4a5ae0), link: ink(0x0b5cad), border, tones, has_copy: true, has_run: true }, diff, border, accent: ink(0x147d55), permission: ink(0x4a5ae0), warning: ink(0x8a5a00), error: ink(0xc4162a), success: ink(0x2c7a39), at_work: dimmed(0x147d55), agents: [ink(0x0a5bc4), ink(0x7a3fd6), ink(0x00727a), ink(0x2c7a39), ink(0x8a6100), ink(0xb0306f)], lit: ink(0x1e9a5e), unlit: ink(0x0a5e57), mark: .Light, plan: ink(0x006b66), edits: ink(0x7a3fd6), auto: ink(0x8a6100), bash: ink(0xd1006f) }
 }
 
 /// Keyword, string, number, comment, title, type, name and meta.
@@ -117,9 +117,9 @@ priv fn tones_of(hex: [u32; 8]) -> cellkit.Tones {
     cellkit.Tones { keyword: ink(hex[0]), string: ink(hex[1]), number: ink(hex[2]), comment: ink(hex[3]), title: ink(hex[4]), type_name: ink(hex[5]), name: ink(hex[6]), meta: ink(hex[7]) }
 }
 
-fn ink(hex: u32) -> tui.Style { .{ foreground: tui.Color.hex(hex) } }
+fn ink(hex: u32) -> tui.Style { .{ foreground: ui.tokens.PackedColor.hex(hex) } }
 
-priv fn dimmed(hex: u32) -> tui.Style { .{ foreground: tui.Color.hex(hex), dim: true } }
+priv fn dimmed(hex: u32) -> tui.Style { .{ foreground: ui.tokens.PackedColor.hex(hex), dim: true } }
 
 fn bold(st: tui.Style) -> tui.Style {
     let s = st

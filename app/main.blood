@@ -1,5 +1,6 @@
-/// chord's entry: the command line, and the status it leaves with. That of `tool/fake` runs the same with stand-ins for the agents, for the
-/// providers' limits, and for the registry and the package managers of `chord upgrade`; that of a release, `tool/release`, knows that it is one.
+/// What the entries of chord share: the command line, and the status it leaves with. `tool/chord` has the entry itself. That of `tool/fake` runs the same with
+/// stand-ins for the agents, for the providers' limits, and for the registry and the package managers of `chord upgrade`; that of a release,
+/// `tool/release`, knows that it is one.
 namespace chord
 
 const STDIN: i32 = 0
@@ -8,8 +9,6 @@ const STDERR: i32 = 2
 
 /// What chord runs on, beside what every program has. The `chord.limits.Source` and the services of `chord.upgrading` are not in it: each entry has its own.
 pub layer Live = { std.tasks.PoolTasks, chord.host.Spawn, chord.host.Keep, chord.host.TtySys, chord.host.Tty.Live, chord.host.Paths, chord.host.Kernel.Live, chord.host.Finds, chord.host.Strike.Live, chord.host.Ending.Live, std.sys.FsSys, chord.host.Disk.Live, std.sys.Random.Live, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys }
-
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.TlsRoots, std.sys.Poll, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.os.FdAtSys, std.os.KqueueSys, std.sys.ProcSys, std.sys.Process } { provide { std.Unsafe } { provide { Live, chord.limits.Official, chord.upgrading.Npm, chord.upgrading.OnPath } { entered(false, false) } } }
 
 /// All that chord does. With `is_fake` no agent starts but by the command of `--agent-command`, whatever its name.
 /// `is_official` says that it is the binary of a release: `chord upgrade` then knows how it came to where it is.

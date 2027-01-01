@@ -1,0 +1,11 @@
+namespace cellkit
+
+test "a split escape modifies CR and LF only before the deadline, even after a kitty reply" {
+    for reply in ["", "\u{1b}[?0u", "\u{1b}[?1u", "\u{1b}[?31u"] {
+        let start = "$reply\u{1b}"
+        assert heard([start.clone(), "\r"], 29) == "13/2 "
+        assert heard([start.clone(), "\r"], 30) == "27/0 13/0 "
+        assert heard([start.clone(), "\n"], 29) == "106/6 "
+        assert heard([start, "\n"], 30) == "27/0 106/4 "
+    }
+}

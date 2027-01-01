@@ -113,9 +113,9 @@ async function live(args: string, keys: string[] = [], what = bin, ends = true) 
 const judge = (what: string, s: string, is_so: boolean) => { none(what); if (!is_so) throw new Fault(`${what} was not refused:\n${s}`); refused++; };
 const says = (s: string) => /this chord starts only the fake agent, given with --agent-command/.test(s.replace(/\n/g, ""));
 const want = (what: string, s: string, name: string) => { judge(what, s, says(s) && /left [1-9]/.test(s) && s.includes(name)); if (last > 5000) late.push(`${what} after ${last} ms: ${s.replace(/\n/g, " / ")}`); };
-/** One without a terminal. It is never killed: one that stays is what is to be seen. */
-async function piped(a: string, input: string) {
-  gate(dir, app, hasTeam([a, input]) ? [a] : []);
+/** One without a terminal. Of more inputs each comes a while after the one before. It is never killed: one that stays is what is to be seen. */
+async function piped(a: string, ...inputs: string[]) {
+  gate(dir, app, hasTeam([a, ...inputs]) ? [a] : []);
   walled.check();
   // On Linux what shows the wall is what starts, and nothing else does.
   const [prove, ...alone] = linux ? [...entering(h, bin), "/bin/true"] : [walled.provePath], [start, ...words] = linux ? [...entering(h, bin), bin] : [walled.startPath, bin];
@@ -128,8 +128,10 @@ async function piped(a: string, input: string) {
   const c = new Deno.Command(start, { args: [...words, ...a.split(" ")], cwd: `${h}/work`, clearEnv: true, env, stdin: "piped", stdout: "piped", stderr: "piped" }).spawn(), w = c.stdin.getWriter();
   let o: Deno.CommandOutput | undefined, broken: unknown;
   c.output().then((all) => o = all, (e) => broken = e);
-  await w.write(new TextEncoder().encode(input)).catch(() => {});
-  await sleep(500);
+  for (const input of inputs) {
+    await w.write(new TextEncoder().encode(input)).catch(() => {});
+    await sleep(500);
+  }
   await w.close().catch(() => {});
   for (const end = Date.now() + 20000; !o && !broken && Date.now() < end;) await sleep(20);
   if (!o) throw new Fault(`${a} did not go within 20 s, pid ${c.pid}`);
@@ -156,21 +158,23 @@ try {
   const asked = [1, 2].map((id) => JSON.stringify({ jsonrpc: "2.0", id, ...(id === 1 ? { method: "initialize", params: { protocolVersion: 1 } } : { method: "session/new", params: { cwd: `${h}/work`, mcpServers: [] } }) }) + "\n").join("");
   // `chord acp` with a session asked for. It may say no before it reads a word, or in its answer.
   const wire = async (n: string, what = n) => { const o = await piped(`acp ${n}`, asked); judge(`acp ${what}`, o.out + o.err, says(o.out + o.err) && !/"sessionId"/.test(o.out)); return o; };
-  // `chord mcp`, whose client names the agent of each call: what it is asked to open, to be looked into and to be counted. No answer may have an agent in it.
-  const served = async (names: string[], what: string) => {
-    const call = (id: number, name: string, args: unknown) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
-    const lines = [{ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "c", version: "1" } } }, { jsonrpc: "2.0", method: "notifications/initialized" }, ...names.map((agent, i) => call(i + 1, "open_agent", { agent, prompt: "hi" })), call(names.length + 1, "list_sessions", {}), ...names.map((agent, i) => call(names.length + 2 + i, "list_agents", { agent }))];
-    const o = await piped("mcp", lines.map((l) => JSON.stringify(l) + "\n").join("")), answers = o.out.split("\n").filter(Boolean).map((l) => JSON.parse(l)), of = (id: number) => JSON.stringify(answers.find((a) => a.id === id)?.result ?? null);
-    for (const [i, n] of names.entries()) judge(`mcp, ${n} ${what}`, o.out + o.err, says(of(i + 1)) && of(i + 1).includes('"isError":true'));
+  // `chord mcp`, whose client names the agent of each call: one is asked to be opened and, once that is refused, to be looked into and to be counted. No answer may have an agent in it.
+  // Each name has a run of its own: only so many agents may be opened at once, and one that is not refused yet counts.
+  const served = async (n: string, what = n) => {
+    const line = (o: unknown) => JSON.stringify({ jsonrpc: "2.0", ...o as object }) + "\n", call = (id: number, name: string, args: unknown) => line({ id, method: "tools/call", params: { name, arguments: args } });
+    const hello = line({ id: 0, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "c", version: "1" } } }) + line({ method: "notifications/initialized" });
+    const o = await piped("mcp", hello + call(1, "open_agent", { agent: n, prompt: "hi" }), call(2, "list_sessions", {}) + call(3, "list_agents", { agent: n }));
+    const answers = o.out.split("\n").filter(Boolean).map((l) => JSON.parse(l)), of = (id: number) => JSON.stringify(answers.find((a) => a.id === id)?.result ?? null);
+    judge(`mcp ${what}`, o.out + o.err, says(of(1)) && of(1).includes('"isError":true'));
+    judge(`mcp ${what}, and then its sessions`, o.out + o.err, of(2).includes('"sessions":[]'));
     // To read what one offers is to start it.
-    for (const [i, n] of names.entries()) judge(`mcp, what ${n} ${what} offers`, o.out + o.err, says(of(names.length + 2 + i)));
-    judge(`mcp ${what}`, o.out + o.err, of(names.length + 1).includes('"sessions":[]'));
+    judge(`mcp, what ${what} offers`, o.out + o.err, says(of(3)));
   };
   for (const n of ["mine", "claude"]) await wire(n, `${n} with a command in the settings`);
-  await served(["mine", "claude"], "with a command in the settings");
+  for (const n of ["mine", "claude"]) await served(n, `${n} with a command in the settings`);
   await Deno.remove(settings);
   for (const n of runtimes) { const o = await wire(n); if (n === "claude") console.log(`acp claude: status ${o.code}\n  out ${o.out.slice(-400)}\n  err ${o.err.slice(-400)}`); }
-  await served(runtimes, "of every name");
+  for (const n of runtimes) await served(n);
   for (const [what, args, keys] of [["the start page, Enter", "", ["\r"]], ["claude --continue", "claude --continue", []]] as [string, string, string[]][]) { console.log(`${what}:\n${await live(args, keys, bin, false)}`); none(what); }
   const o = await piped("claude -p hi", "");
   none("claude -p hi");

@@ -36,6 +36,8 @@ const BUILDS = [
   "94585f0f75eb6ce9d982c6b4c03df1f3d886d073515c4222a67fce16e03510df",
   // Built from 8cb5d772 (CHD-874) with Blood 0.0.29 as build/chord-fake, arm64.
   "05312a4eb2e5ab61978cd62f6e7ac4c300d488e40511e1b3c7fc8133fc7d0eee",
+  // Built from c8f439620 (CHD-876) as build/chord-fake, arm64. It has `chord mcp`, and every agent is started with CHORD_MCP_DEPTH: the five guards go first.
+  "724a423f904baecc951f329c1473ddb3ca018cd463c6b61afdeeb4d787b4ac38",
 ];
 /** Those that may be started at all. */
 export const builds: Record<string, string[]> = { ours: BUILDS };

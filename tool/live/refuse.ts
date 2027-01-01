@@ -156,9 +156,21 @@ try {
   const asked = [1, 2].map((id) => JSON.stringify({ jsonrpc: "2.0", id, ...(id === 1 ? { method: "initialize", params: { protocolVersion: 1 } } : { method: "session/new", params: { cwd: `${h}/work`, mcpServers: [] } }) }) + "\n").join("");
   // `chord acp` with a session asked for. It may say no before it reads a word, or in its answer.
   const wire = async (n: string, what = n) => { const o = await piped(`acp ${n}`, asked); judge(`acp ${what}`, o.out + o.err, says(o.out + o.err) && !/"sessionId"/.test(o.out)); return o; };
+  // `chord mcp`, whose client names the agent of each call: what it is asked to open, to be looked into and to be counted. No answer may have an agent in it.
+  const served = async (names: string[], what: string) => {
+    const call = (id: number, name: string, args: unknown) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+    const lines = [{ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "c", version: "1" } } }, { jsonrpc: "2.0", method: "notifications/initialized" }, ...names.map((agent, i) => call(i + 1, "open_agent", { agent, prompt: "hi" })), call(names.length + 1, "list_sessions", {}), ...names.map((agent, i) => call(names.length + 2 + i, "list_agents", { agent }))];
+    const o = await piped("mcp", lines.map((l) => JSON.stringify(l) + "\n").join("")), answers = o.out.split("\n").filter(Boolean).map((l) => JSON.parse(l)), of = (id: number) => JSON.stringify(answers.find((a) => a.id === id)?.result ?? null);
+    for (const [i, n] of names.entries()) judge(`mcp, ${n} ${what}`, o.out + o.err, says(of(i + 1)) && of(i + 1).includes('"isError":true'));
+    // To read what one offers is to start it.
+    for (const [i, n] of names.entries()) judge(`mcp, what ${n} ${what} offers`, o.out + o.err, says(of(names.length + 2 + i)));
+    judge(`mcp ${what}`, o.out + o.err, of(names.length + 1).includes('"sessions":[]'));
+  };
   for (const n of ["mine", "claude"]) await wire(n, `${n} with a command in the settings`);
+  await served(["mine", "claude"], "with a command in the settings");
   await Deno.remove(settings);
   for (const n of runtimes) { const o = await wire(n); if (n === "claude") console.log(`acp claude: status ${o.code}\n  out ${o.out.slice(-400)}\n  err ${o.err.slice(-400)}`); }
+  await served(runtimes, "of every name");
   for (const [what, args, keys] of [["the start page, Enter", "", ["\r"]], ["claude --continue", "claude --continue", []]] as [string, string, string[]][]) { console.log(`${what}:\n${await live(args, keys, bin, false)}`); none(what); }
   const o = await piped("claude -p hi", "");
   none("claude -p hi");

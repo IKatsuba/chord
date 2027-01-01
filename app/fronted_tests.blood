@@ -2,13 +2,13 @@
 namespace chord.app
 
 /// A front with a client that said hello, and what the agents hear, as `PROC LINE`. `ms` is the time.
-struct Desk { f: Front, agents: Vec<str> = [], ms: u64 = 1000, asked: u64 = 0 }
+struct Desk { f: Front, agents: Vec<str> = [], starts: Vec<chord.host.Program> = [], ms: u64 = 1000, asked: u64 = 0 }
 
 fn Desk.now(d: Desk) -> chord.session.Now { chord.session.Now { ms: d.ms, wall: d.ms } }
 
 /// `can` is what the client declares, as JSON.
-fn desk(can: str = "{}") -> Desk {
-    let d = Desk { f: Front.new(chord.host.Environment {}) }
+fn desk(can: str = "{}", env: Vec<str> = [], is_below: bool = false) -> Desk {
+    let d = Desk { f: Front.new(chord.host.Environment.of(env), is_below) }
     d.f.begin(chord.cli.scripted("x"), d.now())
     assert d.says("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":$can,\"clientInfo\":{\"name\":\"c\",\"version\":\"1\"}}}").contains("\"protocolVersion\":\"2025-11-25\"")
     assert d.says("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") == ""
@@ -35,6 +35,7 @@ fn Desk.heard(mut d: Desk) -> str {
         match each {
             .Write { proc, line } => d.agents.push("$proc ${line.trim()}"),
             .Stop { proc } => d.agents.push("$proc stop"),
+            .Start { program, .. } => d.starts.push(program.clone()),
             _ => {},
         }
     }
@@ -593,5 +594,17 @@ test "front: the way out answers every call, and with nobody there it says nothi
         if answers { assert said.lines().len() == 2 && said.contains("scout was closed while this call waited") && said.contains("chord mcp is closing; no agent can start") } else { assert said == "" }
         assert d.agents.any({ each => each == "$proc stop" })
         if answers { assert is_answer(d.opens("more"), d.asked, [error_of("chord mcp is closing; no agent can start")], true) }
+    }
+}
+
+test "front: what it starts knows that it is below a chord mcp, and one that is below opens nothing and serves all else" {
+    let d = desk("{}", ["A=b"])
+    let _ = d.opens("scout")
+    assert d.starts.len() == 1 && d.starts[0].env.contains("CHORD_MCP_DEPTH=1") && d.starts[0].env.contains("A=b")
+    for (env, is_below) in [(["CHORD_MCP_DEPTH=1"].to_vec(), false), (["CHORD_MCP_DEPTH="].to_vec(), false), (["CHORD_MCP_DEPTH=0"].to_vec(), false), (["A=b"].to_vec(), true)] {
+        let below = desk("{}", env, is_below)
+        assert is_answer(below.opens("scout"), 1, [error_of("This chord mcp was started by an agent that chord mcp opened, so it opens no agents. Do the work yourself, or tell whoever asked you that it needs another agent.")], true)
+        assert below.starts.is_empty() && is_answer(below.sessions(), 2, ["\"sessions\":[]"])
+        assert is_answer(below.calls("list_agents", "{}"), 3, ["codex"])
     }
 }

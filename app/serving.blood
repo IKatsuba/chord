@@ -1,9 +1,9 @@
 /// `chord acp`: the server on main between its client and its agents, which one thread reads, writes and stops, the thread of the records, and that of
-/// chord's own server, which the agents call.
+/// chord's own server, which the agents call. `chord mcp` runs on the same, with `fronting.blood` on main.
 /// Main itself never waits for a reader.
 namespace chord
 
-/// Runs `chord acp` on stdin, stdout and stderr; the thread of the agents ends chord. Gives a status only where nothing was made.
+/// Runs `chord acp` or `chord mcp` on stdin, stdout and stderr; the thread of the agents ends chord. Gives a status only where nothing was made.
 fn served(serving: chord.cli.Serving, said: Vec<chord.cli.Said>, keeper: chord.host.Keeper) -> u8 needs { chord.host.Kernel, chord.host.Ending, chord.host.Disk, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Signals, std.sys.Process, std.sys.ProcSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.os.Libc, std.tasks.Tasks, chord.limits.Source } {
     // A reader who has gone is an error of the write, not the end of chord.
     let guard = std.sys.ignore_sigpipe_scoped() catch {
@@ -14,11 +14,12 @@ fn served(serving: chord.cli.Serving, said: Vec<chord.cli.Said>, keeper: chord.h
     }
     // They are heard also where they were ignored, unlike in `-p`.
     let deaf = ignored()
+    let is_below = serving.is_mcp && keeper.is_below_mcp()
     let status = linked(keeper, [.Term, .Int, .Hup]) { link, signals => scope {
         let thread = fork { chord.host.serve_client(link, signals, chord.host.Limits {}, STDIN, STDOUT, STDERR, deaf) }
         let recorder = fork { chord.host.keep_records(link, serving.records, true) { } }
         let server = fork { chord.host.serve_agents(link) { } }
-        attend(link, serving, said)
+        if serving.is_mcp { attend_mcp(link, serving, said, is_below) } else { attend(link, serving, said) }
         std.tasks.Task.join_ok(move recorder)
         std.tasks.Task.join_ok(move server)
         // It never ends but with chord.
@@ -44,7 +45,7 @@ fn attend(link: chord.host.Link, called: chord.cli.Serving, said: Vec<chord.cli.
         .Listens { callers } => server.callers = move callers,
         // As if chord had never begun to read: nothing of what came is looked at, and the client hears nothing.
         .Deaf { fault } => {
-            server.err.push("chord: its MCP server cannot listen on 127.0.0.1 ($fault)")
+            server.err.push(unheard_words(fault))
             server.has_failed = true
             why = .Some(.Failure)
         },
@@ -85,12 +86,14 @@ fn attend(link: chord.host.Link, called: chord.cli.Serving, said: Vec<chord.cli.
     link.ask(.Flushed { has_failed: server.has_failed })
 }
 
+fn unheard_words(fault: str) -> str { "chord: its MCP server cannot listen on 127.0.0.1 ($fault)" }
+
 /// What came of chord's own server: who may call it, why none can, or that chord was told to leave before it was known.
-priv enum Opening { Listens { callers: chord.host.Callers }, Deaf { fault: str }, Left { how: chord.host.Why } }
+enum Opening { Listens { callers: chord.host.Callers }, Deaf { fault: str }, Left { how: chord.host.Why } }
 
 /// Has chord's own server listen, and waits until that is known. What the client did meanwhile is in `early`, in order: that it has nothing more to say is no
 /// reason to go on without the server.
-priv fn opening(link: chord.host.Link, mut early: Vec<chord.host.FromIo>) -> Opening needs { std.sys.Random } {
+fn opening(link: chord.host.Link, mut early: Vec<chord.host.FromIo>) -> Opening needs { std.sys.Random } {
     let key = chord.host.new_key() catch { std.os.Errno { code } => return .Deaf { fault: "no random bytes, errno $code" } }
     link.serve(.Open)
     loop {
@@ -124,12 +127,8 @@ fn follow(told: chord.host.FromIo, mut server: chord.app.Server, is_leaving: boo
             return .Some(if told == .Failed { .Failure } else { .Quit })
         },
         .Parted { how } => if !is_leaving {
-            let wrong: Option<str> = match how {
-                .Ended => .None,
-                .TooLong => .Some("Incoming ACP data exceeds the configured ${chord.host.LINE_MAX} byte limit"),
-                .Broken { code } => .Some("FileSystemException: writeFrom failed, path = '' (OS Error: ${std.os.Errno { code }.message()}, errno = $code)"),
-            }
-            if wrong is .Some(what) { server.err.push("chord: the connection closed: $what") }
+            let wrong = parted_words(how, "ACP")
+            if wrong is .Some(what) { server.err.push(what.clone()) }
             server.leave(false, now())
             return .Some(if wrong.is_some() { .Failure } else { .Quit })
         },
@@ -138,11 +137,23 @@ fn follow(told: chord.host.FromIo, mut server: chord.app.Server, is_leaving: boo
     .None
 }
 
+/// What stderr hears of it that the client parted; none where it only had no more to say.
+fn parted_words(how: chord.host.Parting, protocol: str) -> Option<str> {
+    let what = match how {
+        .Ended => return .None,
+        .TooLong => "Incoming $protocol data exceeds the configured ${chord.host.LINE_MAX} byte limit",
+        .Broken { code } => "FileSystemException: writeFrom failed, path = '' (OS Error: ${std.os.Errno { code }.message()}, errno = $code)",
+    }
+    .Some("chord: the connection closed: $what")
+}
+
+fn placed_at(mut serving: chord.cli.Serving, look: chord.app.Look) -> chord.cli.Placed needs { std.sys.Fs, std.os.Libc } { if look.order is .Some(order) { serving.place_order(look.cwd, order) } else { serving.place(look.cwd) } }
+
 /// Says how a session starts in each folder that was asked about.
 priv fn place(link: chord.host.Link, mut server: chord.app.Server, mut serving: chord.cli.Serving) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
     while !server.looks.is_empty() {
         for look in std.mem.replace(mut server.looks, []) {
-            let chord.cli.Placed { lines, spec, starts } = if look.order is .Some(order) { serving.place_order(look.cwd, order) } else { serving.place(look.cwd) }
+            let chord.cli.Placed { lines, spec, starts } = placed_at(mut serving, look)
             for line in lines { link.ask(.Note { text: "${chord.json.plain(line)}\n" }) }
             server.placed(look.ask, move spec, now(), move starts)
         }
@@ -153,6 +164,11 @@ priv fn place(link: chord.host.Link, mut server: chord.app.Server, mut serving: 
 priv fn hand_on(link: chord.host.Link, mut server: chord.app.Server, mut serving: chord.cli.Serving) needs { chord.limits.Source, std.sys.Fs, std.sys.Clock, std.os.Libc } {
     place(link, mut server, mut serving)
     server.turn_limits(now())
+    pass_on(link, mut server)
+}
+
+/// The same where the time of the limits has been looked at.
+fn pass_on(link: chord.host.Link, mut server: chord.app.Server) {
     if !server.err.is_empty() { link.ask(.Note { text: "${chord.json.plain(std.text.join(std.mem.replace(mut server.err, []), "\n"))}\n" }) }
     for line in std.mem.replace(mut server.out, []) { link.ask(.Say { text: chord.json.plain(line) }) }
     for each in std.mem.replace(mut server.to_server, []) { link.serve(each.clone()) }

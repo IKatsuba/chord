@@ -22,6 +22,12 @@ pub struct Serving {
 /// The person's settings file; none without a home.
 pub fn Serving.settings_file(s: Serving) -> Option<str> { if s.config is .Some(home) { .Some(chord.settings.user_file(home)) } else { .None } }
 
+/// How long a call to the `chord mcp` of `tool/fake` waits, where that is named.
+pub fn Serving.wait_ms(s: Serving) -> Option<u64> {
+    if !s.is_fake { return .None }
+    (try std.num.parse_u64(s.given.value("wait-ms")?)).ok()
+}
+
 /// How a session starts there, or why none does, and what stderr is told of it: whole lines without an end.
 /// Behind them, by what the agents of that session start others in the same folder.
 pub struct Placed { pub lines: Vec<str>, pub spec: Result<chord.session.Spec, str>, pub starts: Option<Starts> = .None }

@@ -58,6 +58,13 @@ pub fn Environment.with(e: Environment, over: Vec<str>) -> (Vec<str>, Vec<Vec<u8
     (move env, move raw)
 }
 
+/// The same environment with this `NAME=value` in it.
+pub fn Environment.marked(e: Environment, pair: str) -> Environment {
+    let (env, entries) = e.with([pair.clone()])
+    for each in env { entries.push(std.bytes.of_str(each)) }
+    Environment { entries: move entries, opens_by: e.opens_by.clone() }
+}
+
 /// What a variable of it is set to.
 pub fn Environment.value(e: Environment, name: str) -> Option<str> {
     let start = std.bytes.of_str("$name=")

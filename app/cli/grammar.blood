@@ -83,10 +83,13 @@ pub fn acp_options() -> Vec<Opt> {
     out
 }
 
-/// `chord mcp`'s options: which agents run on what comes with each call. The build of `tool/fake` starts none without a command.
+/// `chord mcp`'s options: which agents run on what comes with each call. The build of `tool/fake` starts none without a command, and may wait for less.
 pub fn mcp_options(is_fake: bool = false) -> Vec<Opt> {
     let out = [help_flag()]
-    if is_fake { for each in start_options() { if each.name == "agent-command" { out.push(each.clone()) } } }
+    if is_fake {
+        for each in start_options() { if each.name == "agent-command" { out.push(each.clone()) } }
+        out.push(Opt { name: "wait-ms", value: "ms", help: "How long a call waits." })
+    }
     out
 }
 

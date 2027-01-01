@@ -1,0 +1,78 @@
+/// Whether this process came of a `chord mcp`: the variable that one gives its agents does not reach every server that an agent starts.
+namespace chord.host
+
+/// Nobody is that far below another.
+priv const ABOVE_MAX: u64 = 1000
+
+/// Whether an agent of a `chord mcp`, or one below that, started this one. What is above a process that lost its parent is not known.
+pub fn Keeper.is_below_mcp(k: Keeper) -> bool needs { Kernel, std.sys.Process } {
+    // Its keeper was called with the same words, and is no other.
+    has_mcp_above(if k.pid > 0 { k.pid } else { std.sys.Process.pid().to_i32() }, { pid => Kernel.above(pid) }, { pid => Kernel.words_of(pid) })
+}
+
+fn has_mcp_above(from: i32, above: |i32| -> i32, words: |i32| -> Vec<str>) -> bool {
+    let pid = from
+    for _ in 0..ABOVE_MAX {
+        pid = above(pid)
+        if pid < 1 { return false }
+        if serves_mcp(words(pid)) { return true }
+        if pid == 1 { return false }
+    }
+    false
+}
+
+/// Whether a process called with these words is a `chord mcp`, or the one that its keeper keeps. The launcher of the npm package is a program of Node's, and no
+/// shell that calls chord is one.
+fn serves_mcp(words: [str]) -> bool {
+    let at: u64 = if words.len() > 3 && words[1] == KEPT { 3 } else { 1 }
+    if words.len() <= at || words[at] != "mcp" { return false }
+    let path = words[0].split("/")
+    let name = path[path.len() - 1]
+    name == "chord" || name.starts_with("chord-")
+}
+
+/// How many words of a call are looked at.
+priv const WORDS: u64 = 4
+
+/// The first words of a call, each with a NUL behind it.
+fn words_at(bytes: [u8], count: u64 = WORDS) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..bytes.len() {
+        if out.len() == std.num.min(count, WORDS) { break }
+        if bytes[i] != 0 { continue }
+        out.push(std.text.from_utf8_lossy(bytes[from..i]))
+        from = i + 1
+    }
+    out
+}
+
+/// The same of what macOS gives: their number, the file with NULs behind it up to a place that divides by 8, and the words.
+fn mac_words(bytes: [u8]) -> Vec<str> {
+    if bytes.len() < 5 { return [] }
+    let count = bytes[0].to_u64() | bytes[1].to_u64() << 8 | bytes[2].to_u64() << 16
+    let at: u64 = 4
+    while at < bytes.len() && bytes[at] != 0 { at += 1 }
+    while at < bytes.len() && bytes[at] == 0 { at += 1 }
+    words_at(bytes[at..], count)
+}
+
+/// The start of a file of `/proc`; empty where it cannot be read.
+fn start_of(file: str) -> Vec<u8> needs { std.os.Libc, std.os.FdAtSys } {
+    let bytes: [u8; 4096] = [0; 4096]
+    let read = try {
+        let fd = std.os.FdAtSys.open(file, std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move std.os.from_raw(fd))
+        std.os.FdAtSys.read(fd, mut bytes)?
+    }
+    match read { .Ok(n) => bytes[..n.to_u64()].to_vec(), .Err(_) => [] }
+}
+
+/// The parent that `/proc/PID/stat` names, counted behind the last `)` as in `row_of`; 0 where it names none.
+fn parent_in(bytes: [u8]) -> i32 {
+    let from: u64 = 0
+    for i in 0..bytes.len() { if bytes[i] == ')' { from = i + 1 } }
+    let fields = std.text.from_utf8_lossy(bytes[from..]).trim().split(" ")
+    if from == 0 || fields.len() < 2 { return 0 }
+    std.num.parse_i64(fields[1]).to_i32() catch { std.Malformed { .. } => 0, std.Overflow => 0 }
+}

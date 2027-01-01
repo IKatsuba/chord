@@ -95,6 +95,10 @@ pub shareable service Kernel default Kernel.Live {
     fn tells(_pid: i32) -> bool { false }
     /// The group chord is in.
     fn group() -> i32 { 0 }
+    /// The process above this one; 0 where that is not known.
+    fn above(_pid: i32) -> i32 { 0 }
+    /// What it was called with, its name first and no more than four; empty where that is not known, as of another user's.
+    fn words_of(_pid: i32) -> Vec<str> { [] }
     /// The system's words for an error.
     fn message(code: i32) -> str
 }
@@ -121,6 +125,11 @@ priv struct Facts { words: [u32; 34] }
 @repr(C)
 priv struct Token { words: [u32; 8] }
 
+/// A `size_t` that is written to.
+@derive(Copy)
+@repr(C)
+priv struct Size { n: u64 }
+
 /// Who runs, and a signal that cannot reach another by mistake.
 shareable extern service Looks {
     @target(os = "macos")
@@ -129,6 +138,8 @@ shareable extern service Looks {
     fn all(@ptr mut pids: [i32], size: i32) -> i32 = "proc_listallpids";
     @target(os = "macos")
     fn in_group(group: i32, @ptr mut pids: [i32], size: i32) -> i32 = "proc_listpgrppids";
+    @target(os = "macos")
+    fn ask(@ptr names: [i32], count: u32, @ptr mut out: [u8], mut size: Size, set: u64, set_size: u64) -> i32 = "sysctl";
     @target(os = "linux", os = "macos")
     fn group_of(pid: i32) -> i32 = "getpgid";
 }
@@ -391,5 +402,19 @@ pub layer Kernel.Live: Kernel needs { std.os.Libc, std.os.FdAtSys, std.sys.ProcS
     }
     fn tells(pid: i32) -> bool { !std.os.linux() || tells_of("/proc/self/stat", pid) }
     fn group() -> i32 { Looks.group_of(0) }
+    fn above(pid: i32) -> i32 {
+        if std.os.linux() { return parent_in(start_of("/proc/$pid/stat")) }
+        // `struct proc_bsdshortinfo`, which is told of other users' too: the parent is its second word.
+        let facts = Facts { words: [0; 34] }
+        if Looks.facts(pid, 13, 0, mut facts, 64) == 64 { facts.words[1].to_i32() } else { 0 }
+    }
+    fn words_of(pid: i32) -> Vec<str> {
+        if std.os.linux() { return words_at(start_of("/proc/$pid/cmdline")) }
+        // KERN_PROCARGS2, with room for the most that a call may have: of less macOS fills in the end.
+        let bytes = Vec.filled<u8>(1_048_576, 0)
+        let size = Size { n: bytes.len() }
+        if Looks.ask([1, 49, pid], 3, mut bytes, mut size, 0, 0) != 0 { return [] }
+        mac_words(bytes[..std.num.min(size.n, bytes.len())])
+    }
     fn message(code: i32) -> str { Spawn.strerror(code).to_str() catch { std.Malformed { .. } => std.os.Errno { code }.message() } }
 }

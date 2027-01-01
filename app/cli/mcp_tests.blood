@@ -22,6 +22,7 @@ test "mcp: it takes no agent and no option but for its help, and the build of to
             (["codex", "x"], "Too many arguments: codex x", "Too many arguments: codex x"),
             (["--agent-command"], "Missing value for option \"--agent-command\".", "Unknown option \"--agent-command\"."),
             (["--agent-command", "x"], "", "Unknown option \"--agent-command\"."),
+            (["--wait-ms", "5"], "", "Unknown option \"--wait-ms\"."),
         ]
         for (args, in_fake, shipped) in all {
             let words: Vec<str> = ["mcp"]
@@ -44,6 +45,8 @@ test "mcp: it takes no agent and no option but for its help, and the build of to
         let typed = run(a_fake(root, ["mcp"])?)
         assert err_of(typed) == "chord: mcp serves MCP on stdin and stdout, for a client that starts it.\nchord: nothing to press here. Ctrl-D or Ctrl-C leaves; `chord` opens a window.\n"
         let .Some(serving) = typed.serves else { assert false; return }
+        let .Some(quick) = run(a_fake(root, ["mcp", "--wait-ms", "5"])?).serves else { assert false; return }
+        assert serving.wait_ms().is_none() && quick.wait_ms() == .Some(5)
         assert serving.is_mcp && serving.agent == "" && serving.records == "$root/state/chord/records"
     }
 }

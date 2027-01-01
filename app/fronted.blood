@@ -12,7 +12,7 @@ pub struct Front {
     /// Lines for the client, each with its end, held as in `chord.json`. Whoever writes them leaves it empty.
     pub out: Vec<str> = []
     /// Why no agent is opened here, if none is.
-    pub bar: Option<str> = .None
+    bar: Option<str> = .None
     /// The folder of an agent for which none is named, held.
     cwd: str = ""
     /// How long a call waits.
@@ -96,7 +96,13 @@ priv const STEP_MS: u64 = 10_000
 priv const NO_START: str = "chord mcp is closing; no agent can start"
 priv const LEAVING: str = "chord mcp is closing"
 
-pub fn Front.new(env: chord.host.Environment) -> Front { Front { server: Server.new("", env) } }
+/// In the environment of all that `chord mcp` starts.
+priv const DEPTH: str = "CHORD_MCP_DEPTH"
+
+priv const BELOW: str = "This chord mcp was started by an agent that chord mcp opened, so it opens no agents. Do the work yourself, or tell whoever asked you that it needs another agent."
+
+/// With `is_below` an agent of a `chord mcp` started it, which its environment may say as well. Such a one opens none.
+pub fn Front.new(env: chord.host.Environment, is_below: bool = false) -> Front { Front { server: Server.new("", env.marked("$DEPTH=1")), bar: if is_below || env.value(DEPTH).is_some() { .Some(BELOW.clone()) } else { .None } } }
 
 /// Before the first line of the client's, and once the server has all it gives its agents. `starts` are those of the folder that chord was called in.
 pub fn Front.begin(mut f: Front, move starts: chord.cli.Starts, now: chord.session.Now) {

@@ -75,7 +75,6 @@ pub fn entered(is_fake: bool, is_official: bool) -> u8 needs { chord.limits.Sour
         if is_kept { return 1 }
     }
     if outcome.serves is .Some(serving) {
-        if serving.is_mcp { return deliver(chord.cli.unbuilt("mcp")) }
         fill_stdio()
         return served(serving, outcome.said, keeper)
     }

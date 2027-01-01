@@ -4,7 +4,7 @@
 // Its agent is a program of sh that does what the prompt says, and all of it is in a folder of the test's own. A call waits for WAIT_MS instead of 50 s.
 import { approved, folder, named, run as inHome } from "./walled.ts";
 const chord = () => named(`${Deno.args[0]}/bin/ours`, "ours"), build = () => approved(`${Deno.args[0]}/bin/ours`, "ours");
-const WAIT_MS = 1500, LIMIT_MS = 20_000;
+const WAIT_MS = 1500, LIMIT_MS = 20_000, GONE_MS = 5_000;
 
 // SLOW answers after the wait, ASK wants a permission first, HANG never ends its turn. LOG has what it was asked for by name alone: a line of chord's may hold a key.
 const agent = String.raw`#!/bin/sh
@@ -43,7 +43,7 @@ type Any = any;
 type Client = ReturnType<typeof client>;
 type Place = { at: string; log: () => Promise<string>; pids: () => Promise<number[]> };
 
-/** Whether the agent of this place runs under `pid`. Only looked at, and by its own path, as the number may be another's by now. */
+/** Whether the agent of this place, or a chord that has it, runs under `pid`. Only looked at, and by its own path, as the number may be another's by now. */
 async function alive(p: Place, pid: number) {
   const { code, stdout, stderr } = await new Deno.Command("/bin/ps", { args: ["-ww", "-o", "command=", "-p", String(pid)], clearEnv: true }).output();
   if (code > 1 || stderr.length) throw new Error(`ps: ${code}, ${new TextDecoder().decode(stderr)}`);
@@ -54,36 +54,65 @@ async function alive(p: Place, pid: number) {
 // deno-lint-ignore no-control-regex
 const CONTROLS = /[\0-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
 
-/** A client that writes lines and waits for the answers to them. */
-function client(child: Deno.ChildProcess) {
+/** Whether that is over within `ms`. */
+async function within(ms: number, what: Promise<unknown>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((done) => timer = setTimeout(() => done(false), ms));
+  try { return await Promise.race([what.then(() => true), late]); } finally { clearTimeout(timer); }
+}
+
+/** A client that writes lines and waits for the answers to them. `kill` ends the chord that outlives `child`, which may be a shell that only waits for it. */
+function client(child: Deno.ChildProcess, kill: () => Promise<void>) {
   const w = child.stdin.getWriter(), r = child.stdout.pipeThrough(new TextDecoderStream()).getReader(), came: Any[] = [], err = new Response(child.stderr).text();
-  let part = "", over = false;
-  const more = async () => {
-    const { value, done } = await r.read();
-    if (done) { over = true; return; }
-    const lines = (part + value).split("\n");
-    part = lines.pop()!;
-    came.push(...lines.map((l) => JSON.parse(l)));
-  };
+  let part = "", over = false, held = false, fault = "", closing: Promise<void> | undefined, tell = () => {}, news = new Promise<void>((done) => tell = done);
+  // Read to its end whatever the test does meanwhile.
+  const read = (async () => {
+    for (;;) {
+      const { value, done } = await r.read();
+      if (done) break;
+      const lines = (part + value).split("\n");
+      part = lines.pop()!;
+      for (const l of lines) try { came.push(JSON.parse(l)); } catch { fault = "stdout has a line that is not JSON"; }
+      tell();
+      news = new Promise((done) => tell = done);
+    }
+    over = true;
+    tell();
+  })();
+  const ends = () => closing ??= w.close().catch(() => {});
+  // Once the child is gone, by itself or killed for its time, chord has the end of its stdin and a while to go; then it is killed, and what still holds its output is left to be found by walled.ts.
+  const gone = child.status.then(async () => {
+    ends();
+    const all = Promise.all([read, err]);
+    if (await within(GONE_MS, all)) return;
+    await kill();
+    held = !await within(GONE_MS, all);
+    if (held) await r.cancel();
+  });
   const until = async (is: (m: Any) => boolean) => {
     for (;;) {
-      const it = came.find(is);
+      const it = came.find(is), next = news;
       if (it) return it;
+      if (fault) throw new Error(fault);
       if (over) throw new Error(`chord has ended, and said ${JSON.stringify(came)}`);
-      await more();
+      await next;
     }
   };
   return {
     child,
     says: (text: string) => w.write(new TextEncoder().encode(text)),
-    ends: () => w.close(),
+    ends,
     /** What the answer to a call holds, and whether it is an error. */
     answer: async (id: number) => { const { result } = await until((m) => m.id === id && !m.method); return { ...result.structuredContent, failed: result.isError === true }; },
     asked: () => until((m) => m.method === "elicitation/create"),
     has: (id: number) => came.some((m) => m.id === id && !m.method),
+    /** However the test went: the client goes, and the wait for chord has an end, as what is not over after LIMIT_MS is killed. */
+    leaves: () => { ends(); return gone; },
     /** How it ended. What came last is a whole line, and stderr has nothing that a terminal obeys: that it has is said, and not what. */
     over: async () => {
-      while (!over) await more();
+      await gone;
+      if (held) throw new Error("something still holds the output of chord");
+      if (fault) throw new Error(fault);
       if (part) throw new Error(`stdout ends within a line, after ${part.length} characters of it`);
       if (CONTROLS.test(await err)) throw new Error("stderr has a control character");
       const { code, signal } = await child.status;
@@ -94,22 +123,32 @@ function client(child: Deno.ChildProcess) {
 
 /** One `chord mcp` with a client that said hello, started by a shell called `above mcp` where that is named. When `body` is over the client goes, chord ends with `status`, and no agent is left. */
 const served = (body: (c: Client, p: Place) => Promise<void>, can: unknown = {}, more: Record<string, string> = {}, status: number | string = 0, above = "") => folder((root) => inHome(root, async (its) => {
-  const at = its.at, log = `${at}/log`;
+  const at = its.at, log = `${at}/log`, beside = `${root}/above`;
   await Deno.writeTextFile(`${at}/agent`, agent, { mode: 0o755 });
   await Deno.writeTextFile(log, "");
   await Deno.writeTextFile(`${log}.pid`, "");
   const p = { at, log: () => Deno.readTextFile(log), pids: async () => (await Deno.readTextFile(`${log}.pid`)).split("\n").filter(Boolean).map(Number) };
-  const start = its.line("", "", build());
-  // That shell waits for the one that becomes chord, which is checked and walled as any other.
+  // That shell and its script are beside the home, whose user cannot write them: on Linux it runs as who starts the test. What it starts and waits for becomes
+  // chord, which is checked and walled as any other, and keeps its number.
   if (above) {
-    await Deno.symlink("/bin/sh", `${at}/${above}`);
-    await Deno.writeTextFile(`${at}/work/mcp`, `/bin/sh -c '${start.replaceAll("'", "'\\''")}' "$@"\nexit $?\n`);
+    await Deno.mkdir(beside, { mode: 0o700 });
+    await Deno.symlink("/bin/sh", `${beside}/${above}`);
+    await Deno.writeTextFile(`${beside}/pid`, "");
   }
-  const c = client(its.started(new Deno.Command(above ? `${at}/${above}` : "/bin/sh", { args: [...above ? ["mcp"] : ["-c", start], chord(), "mcp", "--agent-command", `${at}/agent`, "--wait-ms", String(WAIT_MS)], cwd: `${at}/work`, env: { ...its.env, LOG: log, ...more }, clearEnv: true, stdin: "piped", stdout: "piped", stderr: "piped" }).spawn(), LIMIT_MS));
-  await c.says(hello(can));
-  await body(c, p);
-  if (status === 0) await c.ends();
-  same((await c.over()).status, status, "the status");
+  const start = its.line("", "", build()), quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+  // By a number of its own, as a shell gives what it does not wait for at once no stdin.
+  if (above) await Deno.writeTextFile(`${beside}/mcp`, `exec 3<&0\ncd ${quoted(`${at}/work`)} || exit 1\n/bin/sh -c ${quoted(start)} "$@" <&3 3<&- &\necho $! > ${quoted(`${beside}/pid`)}\nexec 3<&- </dev/null\nwait $!\nexit $?\n`);
+  const kill = async () => {
+    const pid = above ? Number(await Deno.readTextFile(`${beside}/pid`)) : 0;
+    if (pid > 1 && await alive(p, pid)) try { Deno.kill(pid, "SIGKILL"); } catch (e) { if (!(e instanceof Deno.errors.NotFound)) throw e; }
+  };
+  const c = client(its.started(new Deno.Command(above ? `${beside}/${above}` : "/bin/sh", { args: [...above ? ["mcp"] : ["-c", start], chord(), "mcp", "--agent-command", `${at}/agent`, "--wait-ms", String(WAIT_MS)], cwd: above ? beside : `${at}/work`, env: { ...its.env, LOG: log, ...more }, clearEnv: true, stdin: "piped", stdout: "piped", stderr: "piped" }).spawn(), LIMIT_MS), kill);
+  try {
+    await c.says(hello(can));
+    await body(c, p);
+    if (status === 0) c.ends();
+    same((await c.over()).status, status, "the status");
+  } finally { await c.leaves(); }
   for (const pid of await p.pids()) same(await alive(p, pid), false, `the agent ${pid} lives`);
 }));
 const replies = (a: Any) => (a.replies ?? []).map((r: Any) => r.text);

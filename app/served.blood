@@ -268,9 +268,12 @@ pub fn Server.call(mut s: Server, ask: u64, call: chord.serving.Call, now: chord
     s.settle(now)
 }
 
-/// Nobody waits for that any more.
+/// Nobody waits for that any more: `told` has no answer to it, also none that comes later. A runtime that is being read is read on, for whoever asks next.
 pub fn Server.uncall(mut s: Server, ask: u64, now: chord.session.Now) {
-    if s.at_lobby() is .Some(i) { s.resting[i].withdrawn(ask, now) }
+    if s.at_lobby() is .Some(i) {
+        s.resting[i].withdrawn(ask, now)
+        s.resting[i].pending.retain { each => each.ask != ask }
+    }
     s.settle(now)
     s.told.retain { each => each.0 != ask }
 }

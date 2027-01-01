@@ -328,20 +328,35 @@ test "lobby: it names the runtimes, reads one that is asked for, and then none s
     assert r.s.told.len() == 1 && r.s.told[0].1 == .NoRuntime { name: "nobody" }
     r.s.told = []
     r.s.call(3, .ListAgents { agent: .Some("codex") }, NOW)
-    // Nobody waits for the second any more, and the agent is read for the first.
+    // Nobody waits for these any more, and the agent is read for the one between.
     r.s.call(4, .ListAgents { agent: .Some("codex") }, NOW)
-    r.s.uncall(4, NOW)
+    r.s.call(5, .ListAgents { agent: .Some("codex") }, NOW)
+    r.s.uncall(3, NOW)
+    r.s.uncall(5, NOW)
     assert r.s.told.is_empty() && r.s.entries.is_empty()
     let at = r.s.at_lobby() ?? 9
     let proc = r.s.resting[at].procs[0]
     let _ = r.comes_up(proc, "x", offers("big", "ask"))
-    assert r.s.told.any({ each => each.0 == 3 && each.1 is .Agents { .. } })
     let _ = r.ends(proc)
+    assert r.s.told.len() == 1 && r.s.told[0].0 == 4 && r.s.told[0].1 is .Agents { .. }
     for (its, why) in [(order("codex", .Some("gpt-9")), "codex offers no model gpt-9; it offers big, small"), (order("codex", .Some("big"), .Some("yolo")), "codex has no mode yolo · ask, full")] {
         assert r.orders(5, its).contains("\"id\":5,\"error\":{\"code\":-32603,\"message\":${chord.json.encoded(why)}") && r.s.entries.is_empty()
     }
     // Another folder may have other settings, so there the agent itself has to say it.
     assert r.orders(6, order("codex", .Some("gpt-9")), "/else") == "" && r.s.entries.len() == 1
+}
+
+test "lobby: a runtime is read on for whoever asks next, also where nobody waits for it" {
+    let r = lobby()
+    r.s.call(1, .ListAgents { agent: .Some("codex") }, NOW)
+    r.s.uncall(1, NOW)
+    let at = r.s.at_lobby() ?? 9
+    let proc = r.s.resting[at].procs[0]
+    let _ = r.comes_up(proc, "x", offers("big", "ask"))
+    let _ = r.ends(proc)
+    assert r.s.told.is_empty()
+    r.s.call(2, .ListAgents { agent: .Some("codex") }, NOW)
+    assert r.s.told.len() == 1 && r.s.told[0].1 is .Agents { .. } && r.s.told[0].1.json().contains("\"id\":\"big\"")
 }
 
 test "lobby: what is open in its folder says what a runtime offers" {

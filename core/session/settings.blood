@@ -106,7 +106,17 @@ fn Session.put(mut s: Session, goal: Goal, value: str, now: Now, mut out: Vec<Ac
     let params = if option.is_some() { "\"$key\":${chord.json.encoded(its)},\"value\":$sent" } else { "\"$key\":$sent" }
     s.is_title_behind = false
     s.put = .Some(Put { goal: goal.clone(), method: method.clone(), value: value.clone(), since: now.ms })
-    match goal { .Mode => s.on_mode = .None, .Model => s.on_model = .None, .Option { .. } => {} }
+    match goal {
+        .Mode => {
+            s.on_mode = .None
+            s.mode_by = option.clone()
+        },
+        .Model => {
+            s.on_model = .None
+            s.model_by = option.clone()
+        },
+        .Option { .. } => {},
+    }
     if s.shut_at.is_none() { s.call(.Put, method, "{\"sessionId\":${chord.json.encoded(s.id)},$params}", mut out) }
 }
 

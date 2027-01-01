@@ -301,7 +301,7 @@ priv fn Server.order_fault(mut s: Server, order: chord.cli.Order, spec: chord.se
     let i = s.at_lobby()?
     if s.resting[i].shown_from().cwd != spec.cwd { return .None }
     let offer = s.resting[i].known.get_cloned(order.agent)?
-    let is_same = if offer.models() is .Some(models) { if spec.model is .Some(model) { models.current == .Some(model.id.clone()) } else { false } } else { true }
+    let is_same = if offer.models() is .Some(models) { if spec.model is .Some(model) { models.current == .Some(model.id.clone()) } else { false } } else { false }
     offer_fault(offer, order.agent, order.model, if is_same { order.mode.clone() } else { .None })
 }
 

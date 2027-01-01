@@ -7847,9 +7847,12 @@ goes out only if the agent is known to be in it. The same goes for a model.
 - `session/set_config_option` answers with the options and their values. It
   confirms only if the value asked for is among them, or if an update names
   it after the request went out. What chord fills in for an agent that leaves
-  the options out is no confirmation.
-- The agent's last word counts. Another mode or model told after the success
-  and before the first prompt goes out is a refusal, as is none at all.
+  the options out is no confirmation. Only the option that was asked for
+  counts, by its id. Another of the same category confirms nothing.
+- The agent's last word counts, in the order it came. An update that came
+  before the answer to `session/new` is older than that answer. Another mode
+  or model told after the success and before the first prompt goes out is a
+  refusal, as is none at all.
 
 Nothing changes for `chord acp`, for the window or for an agent's own tools.
 There a mode that is not confirmed is still taken as set.

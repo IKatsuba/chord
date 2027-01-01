@@ -192,6 +192,99 @@ test "order: the agent's last word before the first prompt counts, and after tha
     }
 }
 
+/// Options of the category of modes: each by its id, with its value and, where it `lists` them, what there is to choose from.
+priv fn selects(all: Vec<(str, str)>, lists: bool = true) -> str {
+    let out: Vec<str> = []
+    let choices = if lists { "{\"value\":\"ask\",\"name\":\"Ask\"},{\"value\":\"full\",\"name\":\"Full\"}" } else { "" }
+    for (id, on) in all { out.push("{\"id\":\"$id\",\"name\":\"$id\",\"category\":\"mode\",\"type\":\"select\",\"currentValue\":$on,\"options\":[$choices]}") }
+    "\"configOptions\":[${std.text.join(out, ",")}]"
+}
+
+priv const OPTIONS: str = "\"sessionUpdate\":\"config_option_update\","
+
+test "order: only the option that was asked for says that it is so, and another of its category cannot hide it" {
+    let silent = "${NOT_FULL}the agent does not say what it is in"
+    let in_ask = "${NOT_FULL}the agent is in ask"
+    for (said, why) in [
+        (selects([("permission", "\"full\"")]), ""),
+        (selects([("permission", "\"full\"")], false), ""),
+        (selects([("other", "\"full\"")]), silent.clone()),
+        (selects([("other", "\"full\""), ("permission", "\"ask\"")]), in_ask.clone()),
+        (selects([("other", "\"ask\""), ("permission", "\"full\"")]), ""),
+        (selects([("permission", "\"ask\"")], false), in_ask.clone()),
+        (selects([("permission", "5")]), silent.clone()),
+        (selects([("permission", "\"full\""), ("permission", "\"ask\"")]), silent.clone()),
+    ] {
+        for is_told in [false, true] {
+            let r = lobby()
+            let _ = r.orders(1, order("codex", .None, .Some("full")))
+            let proc = r.last_proc()
+            assert !r.comes_up(proc, "a", selects([("permission", "\"ask\"")])).contains("\"id\":1,")
+            if is_told { let _ = r.reports(proc, "$OPTIONS$said") }
+            assert r.is_opened(r.agent(proc, "\"id\":2,\"result\":{${if is_told { "" } else { "$said" }}}"), why)
+        }
+    }
+}
+
+test "order: once it is ready, the option it is set by has the last word, whatever it lists" {
+    for (said, why) in [
+        (selects([("permission", "\"full\"")], false), "Could not start in ask mode, named in the call: the agent is in full"),
+        (selects([("other", "\"ask\""), ("permission", "\"full\"")]), "Could not start in ask mode, named in the call: the agent is in full"),
+        (selects([("other", "\"full\"")]), "Could not start in ask mode, named in the call: the agent does not say what it is in"),
+        (selects([("other", "\"full\""), ("permission", "\"ask\"")]), ""),
+        (selects([("permission", "\"ask\"")], false), ""),
+        ("\"configOptions\":[]", ""),
+    ] {
+        for is_set in [false, true] {
+            let r = lobby()
+            let _ = r.orders(1, order("codex", .None, .Some("ask")))
+            let proc = r.last_proc()
+            let opened = r.comes_up(proc, "a", selects([("permission", if is_set { "\"full\"" } else { "\"ask\"" })]))
+            if is_set { opened = r.agent(proc, "\"id\":2,\"result\":{${selects([("permission", "\"ask\"")])}}") }
+            assert r.is_opened(opened, "")
+            let _ = r.reports(proc, "$OPTIONS$said")
+            let answer = r.says(prompts(7))
+            assert if why.is_empty() { r.has_prompted() && !answer.contains("\"id\":7,") } else { !r.has_prompted() && answer.contains(chord.json.encoded(why)) }
+        }
+    }
+}
+
+test "order: what the agent told before it answered session/new is older than that answer" {
+    for (early, answer, is_asked) in [
+        (TO_ASK, older().replace("\"currentModeId\":\"ask\"", "\"currentModeId\":\"full\""), true),
+        (TO_ASK, selects([("permission", "\"full\"")]), true),
+        ("$OPTIONS${selects([("permission", "\"ask\"")])}", selects([("permission", "\"full\"")]), true),
+        ("$OPTIONS${selects([("other", "\"ask\"")])}", selects([("permission", "\"full\"")]), true),
+        (TO_FULL, older(), false),
+        // What the answer leaves out is as it was told.
+        (TO_ASK, "\"modes\":{\"availableModes\":[{\"id\":\"ask\",\"name\":\"Ask\"}]}", false),
+    ] {
+        let r = lobby()
+        let _ = r.orders(1, order("codex", .None, .Some("ask")))
+        let proc = r.last_proc()
+        let _ = r.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+        let _ = r.reports(proc, early)
+        let said = r.agent(proc, "\"id\":1,\"result\":{\"sessionId\":\"a\",$answer}")
+        if is_asked {
+            assert !said.contains("\"id\":1,") && r.agents.any({ each => each.contains("\"session/set_") })
+            said = r.agent(proc, "\"id\":2,\"result\":{${if answer.contains("permission") { selects([("permission", "\"ask\"")]) } else { "" }}}")
+        }
+        assert r.is_opened(said, "")
+        let _ = r.says(prompts(7))
+        assert r.has_prompted()
+    }
+}
+
+test "order: modes that were read with no word of a model refuse nothing" {
+    let r = lobby()
+    r.s.call(1, .ListAgents { agent: .Some("codex") }, NOW)
+    let at = r.s.at_lobby() ?? 9
+    let reader = r.s.resting[at].procs[0]
+    let _ = r.comes_up(reader, "x", selects([("permission", "\"ask\"")]))
+    let _ = r.ends(reader)
+    assert r.orders(4, order("codex", .Some("small"), .Some("plan"))) == "" && r.s.entries.len() == 1
+}
+
 test "order: a mode that is told in one read with the yes before it is heard before the prompt goes out" {
     let r = lobby()
     let _ = r.orders(1, order("codex", .None, .Some("full")))

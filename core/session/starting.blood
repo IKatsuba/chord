@@ -70,7 +70,8 @@ fn Session.next_start(mut s: Session, now: Now, mut out: Vec<Act>) -> bool {
         let part = PARTS[s.started]
         if s.wanted_of(part) is .Some(want) {
             let on = s.standing(part)
-            if on.current != .Some(want.id.clone()) {
+            let current = if want.is_confirmed { s.confirmed(part) } else { on.current.clone() }
+            if current != .Some(want.id.clone()) {
                 // A model is asked for even where the agent lists none.
                 let why = if on.ids.is_empty() { if part is .Model { "" } else { "the agent offers no ${if part is .Effort { "efforts" } else { "modes" }}" } } else if on.ids.contains(want.id) { "" } else { "the agent offers ${std.text.join(on.ids, ", ")}" }
                 if why.is_empty() {
@@ -155,9 +156,40 @@ priv fn Session.not_started(mut s: Session, part: Part, want: Starting, mut out:
 
 /// What an agent says that it is on: the offer, or the options of an update or an answer. What it does not name is as it was.
 fn Session.hear_offer(mut s: Session, offer: Offer) {
-    let mode: Option<str> = offer.mode() catch { Odd { .. } => .None }
-    if mode.is_some() { s.on_mode = move mode }
-    if offer.models() is .Some(models) { if models.current.is_some() { s.on_model = models.current.clone() } }
+    if s.mode_by.is_none() { s.mode_by = offer.mode_option() catch { Odd { .. } => .None } }
+    if s.model_by.is_none() { s.model_by = offer.model_option() catch { Odd { .. } => .None } }
+    s.on_mode = offer.word("mode", s.mode_by).after(s.on_mode)
+    s.on_model = offer.word("model", s.model_by).after(s.on_model)
+}
+
+/// What the agent said it is on, as it is to be asked for next. The model that was set before may have brought another option for it, and then only
+/// what that one says counts.
+priv fn Session.confirmed(mut s: Session, part: Part) -> Option<str> {
+    match part {
+        .Mode => {
+            let by: Option<str> = s.offer.mode_option() catch { Odd { .. } => .None }
+            if by != s.mode_by {
+                s.on_mode = s.offer.word("mode", by).after(.None)
+                s.mode_by = move by
+            }
+            s.on_mode.clone()
+        },
+        .Model => {
+            let by: Option<str> = s.offer.model_option() catch { Odd { .. } => .None }
+            if by != s.model_by {
+                s.on_model = s.offer.word("model", by).after(.None)
+                s.model_by = move by
+            }
+            s.on_model.clone()
+        },
+        .Effort => .None,
+    }
+}
+
+/// Whether the agent itself has to say that it is on what it was asked for by.
+fn Session.is_judged(s: Session) -> bool {
+    for each in [s.spec.model.clone(), s.spec.mode.clone()] { if each is .Some(want) { if want.is_confirmed { return true } } }
+    false
 }
 
 fn Session.hear_options(mut s: Session, options: Option<std.json.DocNode>) {

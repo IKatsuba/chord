@@ -15,11 +15,56 @@ pub struct Offer { pub options: str = "[]", pub modes: str = "", pub models: str
 /// What the answer to `session/new` offers.
 pub fn Offer.of(result: Option<std.json.DocNode>) -> Offer {
     let o = Offer {}
-    let .Some(r) = result else { return o }
-    o.take_options(r.get("configOptions"))
-    if r.get("modes") is .Some(modes) { if modes.is_object() { o.modes = chord.json.written(modes) } }
-    if r.get("models") is .Some(models) { if models.is_object() { o.models = chord.json.written(models) } }
+    if result is .Some(r) { o.take_answer(r) }
     o
+}
+
+/// What the answer to `session/new` says; what it leaves out is as it was.
+fn Offer.take_answer(mut o: Offer, answer: std.json.DocNode) {
+    o.take_options(answer.get("configOptions"))
+    if answer.get("modes") is .Some(modes) { if modes.is_object() { o.modes = chord.json.written(modes) } }
+    if answer.get("models") is .Some(models) { if models.is_object() { o.models = chord.json.written(models) } }
+}
+
+/// What the agent says it is on, whatever there is to choose from: a value of the option that was meant, or one of another option of that category.
+/// It is odd where that is no text, or the same option stands at two values.
+enum Word { Nothing, Is { id: str }, Other { id: str }, Odd }
+
+/// Its word for the "mode" or the "model". `option` is the id of the option that sets it, where that is known.
+fn Offer.word(o: Offer, what: str, option: Option<str>) -> Word {
+    let doc = read(o.options)
+    let options = doc.root()
+    if option is .Some(id) {
+        let found: Option<Option<str>> = .None
+        let it = options.elems()
+        while it.next(options) is .Some(each) {
+            if text_of(each, "id") != .Some(id.clone()) { continue }
+            let its: Option<str> = maybe_text(each, "currentValue") catch { Odd { .. } => return .Odd }
+            if found is .Some(one) { if one != its { return .Odd } }
+            found = .Some(move its)
+        }
+        if found is .Some(its) { return if its is .Some(value) { .Is { id: value.clone() } } else { .Nothing } }
+    }
+    if select_of(options, what) is .Some(select) {
+        let its: Option<str> = maybe_text(select, "currentValue") catch { Odd { .. } => return .Odd }
+        let .Some(value) = its else { return .Nothing }
+        return if option.is_some() { .Other { id: move value } } else { .Is { id: move value } }
+    }
+    let older = if what == "mode" { o.modes.clone() } else { o.models.clone() }
+    if older.is_empty() { return .Nothing }
+    let list = read(older)
+    let its: Option<str> = maybe_text(list.root(), if what == "mode" { "currentModeId" } else { "currentModelId" }) catch { Odd { .. } => return .Odd }
+    if its is .Some(value) { .Is { id: value.clone() } } else { .Nothing }
+}
+
+/// What the agent is on after that. Another option can take a word back and never give one.
+fn Word.after(w: Word, was: Option<str>) -> Option<str> {
+    match w {
+        .Nothing => was.clone(),
+        .Is { id } => .Some(id.clone()),
+        .Other { id } => if was == .Some(id.clone()) { was.clone() } else { .None },
+        .Odd => .None,
+    }
 }
 
 /// The options an update or an answer carries; anything but a list leaves those there were. Says whether it was

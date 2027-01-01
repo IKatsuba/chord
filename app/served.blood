@@ -78,6 +78,8 @@ struct Entry {
     /// `app`'s number of it, and what stderr calls it before it has an id.
     session: u64
     name: str
+    /// Its agent's name.
+    agent: str
     /// The request that waits for it to be ready.
     opening: Option<u64> = .None
     /// The id the client asked for, of an earlier session, and what it is told of that one's past before it has its answer.
@@ -433,7 +435,7 @@ pub fn Server.placed(mut s: Server, ask: u64, move place: Result<chord.session.S
                 app.settings_file = s.settings_file.clone()
                 s.started += 1
                 let session = app.open(move spec, now)
-                s.entries.push(Entry { app: move app, session, name: "session ${s.started}", opening: .Some(ask), reopens: if its.resume is .Some(from) { .Some(from.id.clone()) } else { .None } })
+                s.entries.push(Entry { app: move app, session, name: "session ${s.started}", agent: s.agent.clone(), opening: .Some(ask), reopens: if its.resume is .Some(from) { .Some(from.id.clone()) } else { .None } })
             },
         }
         return s.settle(now)
@@ -484,7 +486,7 @@ priv fn Server.read_prompt(mut s: Server, i: u64, ask: u64, p: std.json.DocNode)
         return .None
     }
     let (images, resources) = if s.its(i) is .Some(its) { (its.takes_images, its.takes_resources) } else { (false, false) }
-    s.read_blocks(ask, p, s.agent, images, resources)
+    s.read_blocks(ask, p, s.entries[i].agent.clone(), images, resources)
 }
 
 /// The same for an agent that takes these.
@@ -683,7 +685,7 @@ priv fn Server.heard(mut s: Server, i: u64, news: chord.session.News, now: chord
     let is_end = news is .Gone { .. } | .TurnOver { .. }
     match news {
         .Ready => s.ready(i, now),
-        .Failed { why, words, way, sign_in, .. } => return s.unstarted(i, why, chord.session.unstarted_whys(s.agent, s.pinned(i), words, way, sign_in), sign_in.is_some()),
+        .Failed { why, words, way, sign_in, .. } => return s.unstarted(i, why, chord.session.unstarted_whys(s.entries[i].agent, s.pinned(i), words, way, sign_in), sign_in.is_some()),
         .Relayed { update, subagent } => s.relay(i, .Update { update: update.clone(), subagent: subagent.clone() }, now),
         .Asked { wait } => s.relay(i, .Ask { wait }, now),
         .TurnOver { turn, end, tokens } => {
@@ -749,7 +751,7 @@ priv fn Server.upped(mut s: Server, i: u64, up: chord.session.Up, now: chord.ses
         .Set { ask, fault } => {
             let .Some(what) = s.changed(ask) else { return }
             s.tell_configuration(i)
-            if s.its(i) is .Some(its) { if chord.notices.is_at_risk(s.agent, its.offer) { s.notice(i, now) } }
+            if s.its(i) is .Some(its) { if chord.notices.is_at_risk(s.entries[i].agent, its.offer) { s.notice(i, now) } }
             if fault is .Some(f) { return s.refuse(ask, f) }
             s.answer(ask, if what == .Mode { "{}" } else { "{\"configOptions\":${s.configuration(i)}}" })
         },
@@ -769,7 +771,7 @@ priv fn Server.pinned(s: Server, i: u64) -> str { if s.its(i) is .Some(its) { it
 /// A session is there: its id goes first, and then what came before the client had it.
 priv fn Server.ready(mut s: Server, i: u64, now: chord.session.Now) {
     let .Some(ask) = std.mem.replace(mut s.entries[i].opening, .None) else { return }
-    let is_at_risk = if s.its(i) is .Some(its) { chord.notices.is_at_risk(s.agent, its.offer) } else { false }
+    let is_at_risk = if s.its(i) is .Some(its) { chord.notices.is_at_risk(s.entries[i].agent, its.offer) } else { false }
     // Its past is read while the agent is there already.
     if is_at_risk && s.entries[i].reopens.is_some() { s.notice(i, now) }
     let .Some(its) = s.its(i) else { return }
@@ -954,7 +956,7 @@ priv fn Server.update(mut s: Server, i: u64, update: str, subagent: str, now: ch
     s.entries[i].upstream = .Some(move upstream)
     if params is .Some(its) { s.tell("session/update", its) }
     if subagent.is_empty() && (word(root, "sessionUpdate") is "config_option_update" | "current_mode_update") { s.tell_configuration(i) }
-    if subagent.is_empty() && chord.notices.is_moved(s.agent, root) { s.notice(i, now) }
+    if subagent.is_empty() && chord.notices.is_moved(s.entries[i].agent, root) { s.notice(i, now) }
 }
 
 /// What the agent asks goes to the client as it is, but for the session's id. Refused, and never let through, is what the client could not

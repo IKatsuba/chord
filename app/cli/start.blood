@@ -405,8 +405,8 @@ priv fn mcp(caller: Caller, words: Vec<str>) -> Outcome needs { std.sys.Fs, std.
     if noticed.alone is .Some(name) {
         for o in options { if o.name != "help" && read.outer.has(o.name) { return misused_acp(not_alone(name)) } }
     }
-    if read.outer.has("help") { return printed(mcp_help()) }
     if !read.rest.is_empty() { return misused_acp("Too many arguments: ${std.text.join(read.rest, " ")}") }
+    if read.outer.has("help") { return printed(mcp_help()) }
     let place = chord.settings.Place { cwd: caller.cwd.clone(), home: caller.home.clone(), current: caller.cwd.clone() }
     let loaded = chord.host.load_settings(chord.settings.config_home(caller.xdg, caller.home), place)
     caller.serving(read.outer, "", .None, loaded, place, true).after(lines_of(loaded.problems))

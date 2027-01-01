@@ -57,46 +57,171 @@ test "order: each session is of the agent that was asked for, under its name" {
     assert r.s.looks.len() == 1 && r.s.looks[0].order.is_none()
 }
 
-test "order: a session starts on the model and in the mode that were named, and only where its agent says so" {
-    // What the agent is on first, what it says once it was asked, and why there is no session.
-    for (model, mode, at, then, why) in [
-        (Option<str>.None, Option<str>.Some("full"), ("big", "ask"), ("big", "full"), ""),
-        // A yes without a word of the mode is the protocol's own way to say that it is set.
-        (Option<str>.None, Option<str>.Some("full"), ("big", "ask"), ("big", ""), ""),
-        (Option<str>.None, Option<str>.Some("ask"), ("big", "ask"), ("", ""), ""),
-        (Option<str>.None, Option<str>.Some("full"), ("big", "ask"), ("big", "ask"), "Could not start in full mode, named in the call: the agent is in ask"),
-        (Option<str>.Some("small"), Option<str>.None, ("big", "ask"), ("small", "ask"), ""),
-        (Option<str>.Some("small"), Option<str>.None, ("big", "ask"), ("big", "ask"), "Could not start on small, named in the call: the agent is in big"),
-        (Option<str>.Some("small"), Option<str>.None, ("big", "ask"), ("", "ask"), "Could not start on small, named in the call: the agent does not say what it is in"),
-        (Option<str>.Some("huge"), Option<str>.None, ("big", "ask"), ("", ""), "Could not start on huge, named in the call: the agent offers big, small"),
-        (Option<str>.None, Option<str>.Some("yolo"), ("big", "ask"), ("", ""), "Could not start in yolo mode, named in the call: the agent offers ask, full"),
+/// An agent that is set by options alone. It does not say where an option stands that is "".
+priv fn options(model: str, mode: str) -> str {
+    let all: Vec<str> = []
+    for (id, on, values) in [("model", model.clone(), ["big", "small"]), ("mode", mode.clone(), ["ask", "full"])] {
+        if on.is_empty() { continue }
+        all.push("{\"id\":\"$id\",\"name\":\"$id\",\"category\":\"$id\",\"type\":\"select\",\"currentValue\":\"$on\",\"options\":[{\"value\":\"${values[0]}\",\"name\":\"1\"},{\"value\":\"${values[1]}\",\"name\":\"2\"}]}")
+    }
+    "\"configOptions\":[${std.text.join(all, ",")}]"
+}
+
+/// An agent of the older protocol, which has models and modes and no options.
+priv fn older() -> str { "\"modes\":{\"currentModeId\":\"ask\",\"availableModes\":[{\"id\":\"ask\",\"name\":\"Ask\"},{\"id\":\"full\",\"name\":\"Full\"}]},\"models\":{\"currentModelId\":\"big\",\"availableModels\":[{\"modelId\":\"big\",\"name\":\"Big\"},{\"modelId\":\"small\",\"name\":\"Small\"}]}" }
+
+priv fn Rig.reports(mut r: Rig, proc: u64, update: str) -> str { r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{$update}}") }
+
+const TO_ASK: str = "\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"ask\""
+const TO_FULL: str = "\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"full\""
+
+priv fn Rig.has_prompted(r: Rig) -> bool { r.agents.any({ each => each.contains("\"session/prompt\"") }) }
+
+/// Whether request 1, the session, came to be, or was refused with exactly these words; either way no prompt went out by then.
+priv fn Rig.is_opened(r: Rig, said: str, why: str) -> bool {
+    !r.has_prompted() && if why.is_empty() { said.contains("\"id\":1,\"result\":{\"sessionId\":\"a\"") } else { said.contains("\"id\":1,\"error\"") && said.contains("\"message\":${chord.json.encoded(why)}") && r.agents.any({ each => each.ends_with(" stop") }) }
+}
+
+priv const NOT_FULL: str = "Could not start in full mode, named in the call: "
+priv const NOT_SMALL: str = "Could not start on small, named in the call: "
+
+test "order: an agent's yes to the older requests is its word for a mode or a model, whatever it told before" {
+    for (model, mode) in [(Option<str>.None, Option<str>.Some("full")), (.Some("small"), .None), (.Some("small"), .Some("full"))] {
+        for has_echo in [false, true] {
+            let r = lobby()
+            let _ = r.orders(1, order("codex", model, mode))
+            let proc = r.last_proc()
+            let said = r.comes_up(proc, "a", older())
+            let id: u64 = 2
+            for each in [model.clone(), mode.clone()] {
+                if each.is_none() { continue }
+                assert !said.contains("\"id\":1,")
+                if has_echo { let _ = r.reports(proc, TO_ASK) }
+                said = r.agent(proc, "\"id\":$id,\"result\":{}")
+                id += 1
+            }
+            assert r.is_opened(said, "")
+            if mode.is_none() { continue }
+            let .Some(its) = r.s.its(0) else { return assert false }
+            assert its.offer.mode()? == mode
+        }
+    }
+    let r = lobby()
+    let _ = r.orders(1, order("codex", .None, .Some("full")))
+    let proc = r.last_proc()
+    let _ = r.comes_up(proc, "a", older())
+    assert r.is_opened(r.agent(proc, "\"id\":2,\"error\":{\"code\":-1,\"message\":\"no\"}"), "${NOT_FULL}no")
+}
+
+test "order: an option is on a value once the agent says so, in its answer or meanwhile" {
+    let silent = "the agent does not say what it is in"
+    // What is asked for, what is told while it is, the answer, and why there is no session.
+    for (model, mode, update, answer, why) in [
+        (Option<str>.None, Option<str>.Some("full"), "", options("big", "full"), ""),
+        (Option<str>.None, Option<str>.Some("full"), "", "", "$NOT_FULL$silent"),
+        (Option<str>.None, Option<str>.Some("full"), "", "\"configOptions\":[]", "$NOT_FULL$silent"),
+        (Option<str>.None, Option<str>.Some("full"), "", "\"configOptions\":null", "$NOT_FULL$silent"),
+        (Option<str>.None, Option<str>.Some("full"), "", options("big", ""), "$NOT_FULL$silent"),
+        (Option<str>.None, Option<str>.Some("full"), "", options("big", "ask"), "${NOT_FULL}the agent is in ask"),
+        (Option<str>.None, Option<str>.Some("full"), TO_FULL, "", ""),
+        (Option<str>.None, Option<str>.Some("full"), TO_FULL, options("big", ""), ""),
+        (Option<str>.None, Option<str>.Some("full"), "\"sessionUpdate\":\"config_option_update\",${options("big", "full")}", "\"configOptions\":[]", ""),
+        (Option<str>.None, Option<str>.Some("full"), TO_ASK, "", "${NOT_FULL}the agent is in ask"),
+        (Option<str>.None, Option<str>.Some("full"), TO_FULL, options("big", "ask"), "${NOT_FULL}the agent is in ask"),
+        (Option<str>.Some("small"), Option<str>.None, "", options("small", "ask"), ""),
+        (Option<str>.Some("small"), Option<str>.None, "", "", "$NOT_SMALL$silent"),
+        (Option<str>.Some("small"), Option<str>.None, "", options("", "ask"), "$NOT_SMALL$silent"),
+        (Option<str>.Some("small"), Option<str>.None, "", options("big", "ask"), "${NOT_SMALL}the agent is in big"),
+        (Option<str>.Some("small"), Option<str>.None, "\"sessionUpdate\":\"config_option_update\",${options("small", "ask")}", "", ""),
     ] {
         let r = lobby()
         let _ = r.orders(1, order("codex", model, mode))
         let proc = r.last_proc()
-        let said = r.comes_up(proc, "a", offers(at.0, at.1))
-        if !then.1.is_empty() || !then.0.is_empty() {
-            assert !said.contains("\"id\":1,")
-            // The mode is no option of this agent's, so what it goes to is said beside the answer.
-            if mode.is_some() {
-                if !then.1.is_empty() { let _ = r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"current_mode_update\",\"currentModeId\":\"${then.1}\"}}") }
-                said = r.agent(proc, "\"id\":2,\"result\":{}")
-            } else { said = r.agent(proc, "\"id\":2,\"result\":{${offers(then.0, then.1)}}") }
-        }
-        if why.is_empty() { assert said.contains("\"id\":1,\"result\":{\"sessionId\":\"a\"") } else { assert said.contains("\"id\":1,\"error\"") && said.contains(chord.json.encoded(why)) && !said.contains("Bad state") }
-        for each in r.agents { assert !each.contains("session/prompt") }
+        assert !r.comes_up(proc, "a", options("big", "ask")).contains("\"id\":1,")
+        if !update.is_empty() { let _ = r.reports(proc, update) }
+        assert r.is_opened(r.agent(proc, "\"id\":2,\"result\":{$answer}"), why)
     }
 }
 
-test "order: what was set after the model may not have moved it" {
+test "order: what the agent is on already is not asked for, and what it does not offer not either" {
+    for (model, mode, why) in [
+        (Option<str>.Some("big"), Option<str>.Some("ask"), ""),
+        (Option<str>.Some("huge"), Option<str>.None, "Could not start on huge, named in the call: the agent offers big, small"),
+        (Option<str>.None, Option<str>.Some("yolo"), "Could not start in yolo mode, named in the call: the agent offers ask, full"),
+    ] {
+        let r = lobby()
+        let _ = r.orders(1, order("codex", model, mode))
+        assert r.is_opened(r.comes_up(r.last_proc(), "a", options("big", "ask")), why)
+        assert !r.agents.any({ each => each.contains("set_config_option") })
+    }
+}
+
+test "order: what is set after the model may move it" {
     let r = lobby()
     let _ = r.orders(1, order("codex", .Some("small"), .Some("full")))
     let proc = r.last_proc()
-    let _ = r.comes_up(proc, "a", offers("big", "ask"))
-    assert r.agent(proc, "\"id\":2,\"result\":{${offers("small", "ask")}}") == ""
-    let _ = r.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{\"sessionUpdate\":\"config_option_update\",${offers("big", "full").replace("\"modes\"", "\"_modes\"")}}}")
-    let said = r.agent(proc, "\"id\":3,\"result\":{}")
-    assert said.contains("\"id\":1,\"error\"") && said.contains("Could not start on small, named in the call: the agent is in big")
+    let _ = r.comes_up(proc, "a", options("big", "ask"))
+    assert r.agent(proc, "\"id\":2,\"result\":{${options("small", "ask")}}") == ""
+    assert r.is_opened(r.agent(proc, "\"id\":3,\"result\":{${options("big", "full")}}"), "${NOT_SMALL}the agent is in big")
+}
+
+priv fn prompts(id: u64) -> str { "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"a\",\"prompt\":[{\"type\":\"text\",\"text\":\"go\"}]}}" }
+
+test "order: the agent's last word before the first prompt counts, and after that it may go where it is let" {
+    for (update, why) in [(TO_ASK, "${NOT_FULL}the agent is in ask"), ("\"sessionUpdate\":\"config_option_update\",${options("big", "ask")}", "${NOT_FULL}the agent is in ask"), ("\"sessionUpdate\":\"config_option_update\",${options("big", "full")}", ""), ("", "")] {
+        let r = lobby()
+        let _ = r.orders(1, order("codex", .None, .Some("full")))
+        let proc = r.last_proc()
+        let _ = r.comes_up(proc, "a", options("big", "ask"))
+        assert r.is_opened(r.agent(proc, "\"id\":2,\"result\":{${options("big", "full")}}"), "")
+        if !update.is_empty() { let _ = r.reports(proc, update) }
+        let said = r.says(prompts(7))
+        if why.is_empty() {
+            assert r.has_prompted() && !said.contains("\"id\":7,")
+            let _ = r.agent(proc, "\"id\":3,\"result\":{\"stopReason\":\"end_turn\"}")
+            let _ = r.reports(proc, TO_ASK)
+            assert !r.says(prompts(8)).contains("\"id\":8,")
+            continue
+        }
+        assert said.contains("\"id\":7,\"error\"") && said.contains(chord.json.encoded(why)) && !r.has_prompted()
+        // It is lost for good, also if it comes back.
+        let _ = r.reports(proc, TO_FULL)
+        assert r.says(prompts(8)).contains(chord.json.encoded(why)) && !r.has_prompted()
+        let .Some(its) = r.s.its(0) else { return assert false }
+        assert its.strayed == .Some(why.clone())
+    }
+}
+
+test "order: a mode that is told in one read with the yes before it is heard before the prompt goes out" {
+    let r = lobby()
+    let _ = r.orders(1, order("codex", .None, .Some("full")))
+    let proc = r.last_proc()
+    let _ = r.comes_up(proc, "a", options("big", "ask"))
+    r.s.take([.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{${options("big", "full")}}}", "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"a\",\"update\":{$TO_ASK}}}"] }], NOW)
+    assert r.heard().contains("\"id\":1,\"result\"")
+    assert r.says(prompts(7)).contains("\"id\":7,\"error\"") && !r.has_prompted()
+}
+
+test "order: a model may bring its own modes, so a mode is judged by what is offered once the model is set" {
+    let r = lobby()
+    r.s.call(1, .ListAgents { agent: .Some("codex") }, NOW)
+    let at = r.s.at_lobby() ?? 9
+    let reader = r.s.resting[at].procs[0]
+    let _ = r.comes_up(reader, "x", options("big", "ask"))
+    let _ = r.ends(reader)
+    // On the model it was read on, the modes are those, and no agent starts.
+    assert r.orders(4, order("codex", .Some("big"), .Some("plan"))).contains("codex has no mode plan · ask, full") && r.s.entries.is_empty()
+    let _ = r.orders(5, order("codex", .Some("small"), .Some("plan")))
+    let proc = r.last_proc()
+    let _ = r.comes_up(proc, "a", options("big", "ask"))
+    assert !r.agent(proc, "\"id\":2,\"result\":{${options("small", "ask").replace("full", "plan")}}").contains("\"id\":5,")
+    assert r.agent(proc, "\"id\":3,\"result\":{${options("small", "plan").replace("full", "plan")}}").contains("\"id\":5,\"result\"")
+    // The one that is open says what there is on that model.
+    assert r.orders(6, order("codex", .Some("small"), .Some("full"))).contains("codex has no mode full · ask, plan") && r.s.entries.len() == 1
+    let other = lobby()
+    let _ = other.orders(1, order("codex", .Some("small"), .Some("full")))
+    let _ = other.comes_up(other.last_proc(), "b", options("big", "ask"))
+    assert other.agent(other.last_proc(), "\"id\":2,\"result\":{${options("small", "ask").replace("full", "plan")}}").contains(chord.json.encoded("${NOT_FULL}the agent offers ask, plan"))
 }
 
 test "lobby: it names the runtimes, reads one that is asked for, and then none starts on what that does not offer" {
@@ -119,7 +244,7 @@ test "lobby: it names the runtimes, reads one that is asked for, and then none s
     let _ = r.comes_up(proc, "x", offers("big", "ask"))
     assert r.s.told.any({ each => each.0 == 3 && each.1 is .Agents { .. } })
     let _ = r.ends(proc)
-    for (its, why) in [(order("codex", .Some("gpt-9")), "codex offers no model gpt-9; it offers big, small"), (order("codex", .None, .Some("yolo")), "codex has no mode yolo · ask, full")] {
+    for (its, why) in [(order("codex", .Some("gpt-9")), "codex offers no model gpt-9; it offers big, small"), (order("codex", .Some("big"), .Some("yolo")), "codex has no mode yolo · ask, full")] {
         assert r.orders(5, its).contains("\"id\":5,\"error\":{\"code\":-32603,\"message\":${chord.json.encoded(why)}") && r.s.entries.is_empty()
     }
     // Another folder may have other settings, so there the agent itself has to say it.

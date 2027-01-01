@@ -76,8 +76,7 @@ pub fn Serving.home(mut s: Serving) -> (Starts, Vec<str>) needs { std.sys.Fs, st
 
 /// How the agent starts that the client of `chord mcp` asks for. A model or a mode that it names has to hold; an effort may not.
 pub fn Serving.place_order(mut s: Serving, held: str, order: Order) -> Placed needs { std.sys.Fs, std.os.Libc } {
-    let cwd = std.path.normalize(chord.json.plain(held))
-    if no_folder(cwd) is .Some(why) { return Placed { lines: [], spec: .Err(why) } }
+    let cwd = folder_at(chord.json.plain(held)) catch { NotFound { why } => return Placed { lines: [], spec: .Err(why) } }
     let Folder { place, there, servers, lines } = s.read_folder(cwd)
     let names = s.starts(.None, there, place, servers).names()
     if !names.contains(order.agent) { return Placed { lines: move lines, spec: .Err(no_runtime(order.agent, names)) } }
@@ -102,9 +101,11 @@ priv fn Serving.starts(s: Serving, agent: Option<str>, there: chord.settings.Loa
     Starts { invoked: move invoked, given: s.given.clone(), there: there.clone(), place: place.clone(), servers: servers.clone(), is_fake: s.is_fake }
 }
 
-/// Why nothing works there.
-priv fn no_folder(path: str) -> Option<str> needs { std.sys.Fs } {
-    let read = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+/// The folder itself, without a link or a `..`, which only the system can follow; or why nothing works there.
+priv fn folder_at(path: str) -> str needs { std.sys.Fs } fails { NotFound } {
     let shown = chord.json.as_held(path)
-    if read is .Ok(st) { if st.kind is .Dir { .None } else { .Some("$shown is not a folder") } } else { .Some("No folder at $shown") }
+    let read = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    let .Ok(st) = read else { fail NotFound { why: "No folder at $shown" } }
+    if !(st.kind is .Dir) { fail NotFound { why: "$shown is not a folder" } }
+    std.sys.Fs.resolve(path) catch { _ => fail NotFound { why: "No folder at $shown" } }
 }

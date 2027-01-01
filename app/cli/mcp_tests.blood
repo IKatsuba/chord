@@ -17,6 +17,8 @@ test "mcp: it takes no agent and no option but for its help, and the build of to
             (["--model=x"], "Unknown option \"--model\".", "Unknown option \"--model\"."),
             (["-C", "x"], "Unknown option \"-C\".", "Unknown option \"-C\"."),
             (["codex"], "Too many arguments: codex", "Too many arguments: codex"),
+            (["--help", "codex"], "Too many arguments: codex", "Too many arguments: codex"),
+            (["codex", "-h"], "Too many arguments: codex", "Too many arguments: codex"),
             (["codex", "x"], "Too many arguments: codex x", "Too many arguments: codex x"),
             (["--agent-command"], "Missing value for option \"--agent-command\".", "Unknown option \"--agent-command\"."),
             (["--agent-command", "x"], "", "Unknown option \"--agent-command\"."),
@@ -72,6 +74,8 @@ test "mcp: an agent starts by the settings of the folder it is to work in, over 
         std.sys.write_text("$root/there/.chord/settings.json", r#"{"agents":{"codex":{"model":"m2","effort":"low","permissionMode":"plan"},"own":{"command":"own --acp"}}}"#)?
         std.sys.write_text("$root/there/.mcp.json", r#"{"mcpServers":{"of-there":{"command":"s"}}}"#)?
         std.sys.write_text("$root/there/a.txt", "")?
+        std.sys.Fs.make_dir_all("$root/other/sub")?
+        std.sys.Fs.symlink("$root/other/sub", "$root/work/link")?
         let .Some(given) = run(caller).serves else { assert false; return }
         let serving = given.clone()
         for (folder, its, want) in [
@@ -80,6 +84,8 @@ test "mcp: an agent starts by the settings of the folder it is to work in, over 
             ("there/", Order { agent: "codex", model: .Some("m3"), effort: .Some("high"), mode: .Some("full") }, "codex codex-acp m3 (named in the call)!! high (named in the call) full (named in the call)!!"),
             ("there", Order { agent: "own" }, "own own --acp - - -"),
             ("none", Order { agent: "codex" }, "No folder at $root/none"),
+            ("there/none/..", Order { agent: "codex" }, "No folder at $root/there/none/.."),
+            ("there/a.txt/..", Order { agent: "codex" }, "No folder at $root/there/a.txt/.."),
             ("there/a.txt", Order { agent: "codex" }, "$root/there/a.txt is not a folder"),
         ] {
             let said = told_start(serving.place_order("$root/$folder", its)).replace("../there/", "").replace("~/there/", "")
@@ -88,6 +94,11 @@ test "mcp: an agent starts by the settings of the folder it is to work in, over 
         // One that a folder's file gives a command is known in that folder alone.
         let unknown = told_start(serving.place_order("$root/work", Order { agent: "own" }))
         assert unknown.starts_with("No agent named own; chord knows codex, ") && unknown.contains("claude")
+        // Where a `..` leads is for the system to say.
+        for (path, real) in [("work/link/..", "other"), ("work/link", "other/sub"), ("there/../there/.", "there")] {
+            let .Ok(at) = serving.place_order("$root/$path", Order { agent: "codex" }).spec else { assert false; return }
+            assert at.cwd == "$root/$real"
+        }
         let placed = serving.place_order("$root/there", Order { agent: "claude" })
         let .Ok(spec) = placed.spec else { assert false; return }
         assert spec.cwd == "$root/there" && spec.brought.servers.len() == 1 && placed.starts.is_some()

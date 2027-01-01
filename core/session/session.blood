@@ -104,6 +104,12 @@ pub struct Session {
     started: u64 = 0
     /// Those of chord's that the client's options stand for, once the first is to be asked for.
     overridden: Option<Vec<Part>> = .None
+    /// The model and the mode that the agent last said or agreed it is on, where one has to be confirmed. None while it is asked to go to another.
+    on_model: Option<str> = .None
+    on_mode: Option<str> = .None
+    /// Whether a prompt was sent, and why the first one was not: the agent was on another by then.
+    has_prompted: bool = false
+    pub strayed: Option<str> = .None
     refusals: u64 = 0
     /// Whether the agent makes a new session of one that it has.
     forks: bool = false
@@ -545,6 +551,7 @@ priv fn Session.created(mut s: Session, result: std.json.DocNode, now: Now, mut 
     s.id = move id
     s.has_id = true
     s.offer = Offer.of(.Some(result))
+    s.hear_offer(s.offer.clone())
     for i in 0..s.early.len() {
         if s.early[i].session != s.id { continue }
         let doc = read(s.early[i].update)

@@ -7836,3 +7836,20 @@ read its source at v0.0.29 and did not build it. `chord mcp` shares
 - It reads JSON-RPC by `pkg/jsonrpc`, which Q483 (CHD-674) decided against.
 
 With it chord would have two servers' worth of MCP code.
+
+## CHD-876, ship: when a mode or a model named to `chord mcp` holds
+
+An outside client may name the mode an agent works under. Its first prompt
+goes out only if the agent is known to be in it. The same goes for a model.
+
+- A success of `session/set_mode` or `session/set_model` confirms. ACP gives
+  them no other answer, so asking for more would refuse sound agents.
+- `session/set_config_option` answers with the options and their values. It
+  confirms only if the value asked for is among them, or if an update names
+  it after the request went out. What chord fills in for an agent that leaves
+  the options out is no confirmation.
+- The agent's last word counts. Another mode or model told after the success
+  and before the first prompt goes out is a refusal, as is none at all.
+
+Nothing changes for `chord acp`, for the window or for an agent's own tools.
+There a mode that is not confirmed is still taken as set.

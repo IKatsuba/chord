@@ -28,9 +28,13 @@ enum Doing {
 /// What an update of the session's own says of its mode and options holds as soon as it comes.
 fn Session.take_facts(mut s: Session, update: std.json.DocNode) {
     match text_of(update, "sessionUpdate") ?? "" {
-        "config_option_update" => { let _ = s.offer.take_options(update.get("configOptions")) },
+        "config_option_update" => {
+            let _ = s.offer.take_options(update.get("configOptions"))
+            s.hear_options(update.get("configOptions"))
+        },
         "current_mode_update" => {
             let .Some(mode) = text_of(update, "currentModeId") else { return }
+            s.on_mode = .Some(mode.clone())
             s.offer.take_mode(mode) catch { Odd { .. } => return }
         },
         "available_commands_update" => {
@@ -102,6 +106,7 @@ fn Session.put(mut s: Session, goal: Goal, value: str, now: Now, mut out: Vec<Ac
     let params = if option.is_some() { "\"$key\":${chord.json.encoded(its)},\"value\":$sent" } else { "\"$key\":$sent" }
     s.is_title_behind = false
     s.put = .Some(Put { goal: goal.clone(), method: method.clone(), value: value.clone(), since: now.ms })
+    match goal { .Mode => s.on_mode = .None, .Model => s.on_model = .None, .Option { .. } => {} }
     if s.shut_at.is_none() { s.call(.Put, method, "{\"sessionId\":${chord.json.encoded(s.id)},$params}", mut out) }
 }
 
@@ -121,6 +126,7 @@ fn Session.put_answered(mut s: Session, fault: Option<chord.acp.Fault>, result: 
         if asked.method == SET_OPTION { let _ = s.offer.take_options(object.get("configOptions")) }
         // The older way acknowledges a model with no word of it later.
         else if asked.goal is .Model { s.offer.take_model(asked.value) }
+        s.hear_put(asked, object)
         s.read_offer()
         s.keep_state()
     } else { refusal = .Some(Refusal.of(odd_answer(asked.method, result))) }

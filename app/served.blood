@@ -217,7 +217,7 @@ priv fn App.yields(mut a: App, mut agents: Vec<chord.host.ToIo>, mut finder: Vec
 }
 
 /// The session of an entry, and what the client wants of it.
-priv fn Server.its(s: Server, i: u64) -> Option<view chord.session.Session> { s.entries[i].app.session(s.entries[i].session) }
+fn Server.its(s: Server, i: u64) -> Option<view chord.session.Session> { s.entries[i].app.session(s.entries[i].session) }
 
 priv fn Server.want(mut s: Server, i: u64, move want: chord.session.Want, now: chord.session.Now) {
     let session = s.entries[i].session
@@ -294,12 +294,15 @@ priv fn Server.hear_offers(mut s: Server) {
     }
 }
 
-/// Why an agent is not even started: chord knows already that it cannot be put on that.
-priv fn Server.order_fault(mut s: Server, order: chord.cli.Order, cwd: str) -> Option<str> {
+/// Why an agent is not even started: chord knows already that it cannot be put on that. Which modes there are may depend on the model, so those that are
+/// known count only for the model they were read on.
+priv fn Server.order_fault(mut s: Server, order: chord.cli.Order, spec: chord.session.Spec) -> Option<str> {
     s.hear_offers()
     let i = s.at_lobby()?
-    if s.resting[i].shown_from().cwd != cwd { return .None }
-    offer_fault(s.resting[i].known.get_cloned(order.agent)?, order.agent, order.model, order.mode)
+    if s.resting[i].shown_from().cwd != spec.cwd { return .None }
+    let offer = s.resting[i].known.get_cloned(order.agent)?
+    let is_same = if offer.models() is .Some(models) { if spec.model is .Some(model) { models.current == .Some(model.id.clone()) } else { false } } else { true }
+    offer_fault(offer, order.agent, order.model, if is_same { order.mode.clone() } else { .None })
 }
 
 /// What the threads told. Lines that came with one read go one by one: the client hears of each before the next changes anything.
@@ -496,7 +499,7 @@ pub fn Server.placed(mut s: Server, ask: u64, move place: Result<chord.session.S
                 if s.started == SESSIONS_MAX { return s.refuse(ask, used_up()) }
                 let agent = s.agent.clone()
                 if its.order is .Some(order) {
-                    if s.order_fault(order, spec.cwd) is .Some(why) { return s.refuse(ask, chord.acp.Fault { code: INTERNAL, message: move why }) }
+                    if s.order_fault(order, spec) is .Some(why) { return s.refuse(ask, chord.acp.Fault { code: INTERNAL, message: move why }) }
                     agent = order.agent.clone()
                 }
                 let app = App.of_client(s.env, s.started, s.callers, s.seed)

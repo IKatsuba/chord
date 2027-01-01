@@ -190,7 +190,7 @@ priv fn Stdio.filled(mut s: Stdio, id: str, root: std.json.DocNode) -> Option<To
 
 priv fn Open.read(o: Open, root: std.json.DocNode) -> Filled {
     let other = Filled.Refused { why: "the client's answer was none of the choices" }
-    if fault_of(root).is_some() || is_ambiguous(root) { return other }
+    if fault_of(root).is_some() || is_ambiguous(root, NESTED) { return other }
     if root.get("error") is .Some(its) { return .Refused { why: "the client could not ask: ${if its.get("message") is .Some(words) { words.as_str() ?? "no reason" } else { "no reason" }}" } }
     let .Some(its) = root.get("result") else { return other }
     let action = if its.get("action") is .Some(word) { word.as_str() ?? "" } else { "" }
@@ -215,16 +215,21 @@ priv fn times(n: std.json.DocNode, key: str) -> u64 {
     out
 }
 
-/// Whether an object in it has a key twice: then two readers may take it for two answers.
-priv fn is_ambiguous(n: std.json.DocNode) -> bool {
+/// How deep an answer may nest. One to a question is flat; a client could nest deeper than calls can go.
+priv const NESTED: u64 = 64
+
+/// Whether an object in it has a key twice: then two readers may take it for two answers. So may what is too deep to look through.
+priv fn is_ambiguous(n: std.json.DocNode, levels: u64) -> bool {
+    if !n.is_array() && !n.is_object() { return false }
+    if levels == 0 { return true }
     if n.is_array() {
         let it = n.elems()
-        while it.next(n) is .Some(each) { if is_ambiguous(each) { return true } }
+        while it.next(n) is .Some(each) { if is_ambiguous(each, levels - 1) { return true } }
+        return false
     }
-    if !n.is_object() { return false }
     let seen: Set<str> = Set.new()
     let it = n.fields()
-    while it.next(n) is .Some(field) { if !seen.insert(field.key_str()) || is_ambiguous(field.value) { return true } }
+    while it.next(n) is .Some(field) { if !seen.insert(field.key_str()) || is_ambiguous(field.value, levels - 1) { return true } }
     false
 }
 

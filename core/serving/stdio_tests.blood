@@ -99,3 +99,20 @@ test "stdio: an answer with two ids is one to neither question, and both are sti
         assert s.unask(1, "").is_some() && s.unask(2, "").is_some()
     }
 }
+
+test "stdio: an answer nested deeper than calls can go is a refusal, and one within the bound is read" {
+    for (depth, want) in [(1u64, "chose 0"), (61u64, "chose 0"), (62u64, OTHER), (200_000u64, OTHER)] {
+        for (opens, inner, closes) in [("[", "", "]"), ("{\"a\":", "{}", "}")] {
+            // The empty object is a level too.
+            let n = if inner.is_empty() { depth } else { depth - 1 }
+            for kind in ["choice", "form"] {
+                let s = Stdio.new()
+                let _ = s.hear(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}"#)
+                assert s.ask(question(kind)).is_some()
+                let content = "{\"answer\":\"Yes\",\"more\":${opens.repeat(n)}$inner${closes.repeat(n)}}"
+                let told = s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"action\":\"accept\",\"content\":$content}}").map { each => shown(each) }
+                assert told == ["  question 1 ${if kind == "form" && want != OTHER { "accepted $content" } else { want.clone() }}"]
+            }
+        }
+    }
+}

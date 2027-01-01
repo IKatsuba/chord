@@ -57,8 +57,10 @@ fn show_cells(mut out: str, g: terminal.Grid, y: u64, width: u64) {
 /// The number of the colour, that of the ground after a slash, and a letter for each attribute.
 fn letters_of(s: terminal.Style) -> str {
     let out = ""
-    for n in 1u8..29 { if s.fg == terminal.ansi(n) { out.push("$n") } }
-    for n in 1u8..29 { if s.bg == terminal.ansi(n) { out.push("/$n") } }
+    // As a cell gives it back: from 16 on it is a colour of the palette there.
+    let held = [terminal.unpack_color(terminal.pack_color(terminal.ansi(n))) for n in 1u8..29]
+    for i in 0..held.len() { if s.fg == held[i] { out.push("${i + 1}") } }
+    for i in 0..held.len() { if s.bg == held[i] { out.push("/${i + 1}") } }
     for (bit, letter) in [(ui.tokens.ATTR_BOLD, "b"), (ui.tokens.ATTR_DIM, "d"), (ui.tokens.ATTR_ITALIC, "i"), (ui.tokens.ATTR_UNDERLINE, "u"), (ui.tokens.ATTR_STRIKE, "s")] {
         if s.attr.bits & bit != 0 { out.push(letter) }
     }

@@ -111,7 +111,7 @@ test "stdio: an answer nested deeper than calls can go is a refusal, and one wit
                 assert s.ask(question(kind)).is_some()
                 let content = "{\"answer\":\"Yes\",\"more\":${opens.repeat(n)}$inner${closes.repeat(n)}}"
                 let told = s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"action\":\"accept\",\"content\":$content}}").map { each => shown(each) }
-                assert told == ["  question 1 ${if kind == "form" && want != OTHER { "accepted $content" } else { want.clone() }}"]
+                if kind == "form" && want != OTHER { assert told == ["  question 1 accepted $content"] } else { assert told == ["  question 1 $want"] }
             }
         }
     }

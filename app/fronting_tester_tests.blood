@@ -1,0 +1,15 @@
+namespace chord
+
+test "serving: a broken output pipe beats a later signal and no further call starts" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let said = attended([[.Serving { port: 4321 }], [talks()], [.Parted { how: .Broken { code: 32 } }, .Leaving, talks()]], true)?
+        assert said.started == 1 && said.left == .Some(chord.host.Why.Failure)
+        assert said.noted.contains("errno = 32") && said.noted.lines().len() == 1
+        assert said.lines.contains("\"id\":1,\"result\"") && !said.lines.contains("\"id\":2,")
+    }
+}
+
+test "serving: a terminal gets one line even with line separators, tabs and direction controls" {
+    let .Note { text } = noted("chord: 終\tA\nB\u{85}C\u{2028}D\u{2067}E\u{2069}\r\n") else { return assert false }
+    assert text == "chord: 終\\u{9}A\\u{a}B\\u{85}C\\u{2028}D\\u{2067}E\\u{2069}\\u{d}\\u{a}\n"
+}

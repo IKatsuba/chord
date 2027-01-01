@@ -835,7 +835,7 @@ priv fn Server.upped(mut s: Server, i: u64, up: chord.session.Up, now: chord.ses
                 }
             }
         },
-        .Followed { params } => s.tell("elicitation/complete", params),
+        .Followed { params } => s.followed(i, s.entries[i].session, params),
         .Watched { running, ended } => s.relay(i, .Watched { running: running.clone(), ended: ended.clone() }, now),
         // What the session is at is said after each of its news, so with this one too.
         .Cancelled { .. } => {},
@@ -1099,12 +1099,26 @@ fn Server.ask(mut s: Server, i: u64, wait: u64, now: chord.session.Now, beside: 
     }
     let doc = chord.json.read(params) catch { std.json.Bad { .. } => return }
     let method = if is_form { FORM } else { PERMISSION }
-    let (call, line) = s.client.call(method, chord.json.with_members(.Some(doc.root()), [("sessionId", chord.json.encoded(upstream.id_of(from)))]))
+    let members: Vec<(str, str)> = [("sessionId", chord.json.encoded(upstream.id_of(from)))]
+    if s.lobby.is_some() { members.push((BY.clone(), s.asker(i, session))) }
+    let (call, line) = s.client.call(method, chord.json.with_members(.Some(doc.root()), members))
     let its = Out { wait, call, method: move method, offered: move offered }
     s.say(line)
     if beside.is_some() { return s.entries[i].asks_beside.push(Beside { session, out: move its }) }
     s.entries[i].asks.push(move its)
     s.tell_state(i)
+}
+
+/// Which agent asks, in what `chord mcp` hears of a form or a link alone: two may have given theirs one id.
+const BY: str = "_chord/by"
+
+priv fn Server.asker(s: Server, i: u64, session: u64) -> str { chord.json.encoded("$session ${s.clients(i)}") }
+
+/// An agent, by the number of its session, says that what a link was for is done.
+fn Server.followed(mut s: Server, i: u64, session: u64, params: str) {
+    if s.lobby.is_none() { return s.tell("elicitation/complete", params) }
+    let doc = chord.json.read(params) catch { std.json.Bad { .. } => return }
+    s.tell("elicitation/complete", chord.json.with_members(.Some(doc.root()), [(BY.clone(), s.asker(i, session))]))
 }
 
 priv fn is_of_no_session(params: str) -> bool {

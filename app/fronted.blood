@@ -24,8 +24,9 @@ pub struct Front {
     calls: Vec<Waiting> = []
     /// What the server says of sessions that failed, until the line is read that ends their requests.
     fates: Vec<Fate> = []
-    /// The links that went out, each by the agent's id of it and by ours.
-    links: Vec<(str, str)> = []
+    /// The links that the client was given, until what they are for is done; and how many there were.
+    links: Vec<Link> = []
+    linked: u64 = 0
     /// The number of the last request to the server, and the time by which the calls have waited as long as they say.
     requests: u64 = 0
     passed: u64 = 0
@@ -181,7 +182,7 @@ pub fn Front.leave(mut f: Front, answers: bool, now: chord.session.Now) {
     } }
     for i in 0..f.guests.len() {
         let asks = std.mem.take(mut f.guests[i].asks)
-        if answers { f.drop_asks(asks) }
+        if answers { f.drop_asks(f.guests[i].key, asks) }
     }
     f.server.leave(answers, now)
     f.server.out = []
@@ -316,7 +317,7 @@ priv fn Front.close(mut f: Front, ask: u64, i: u64, now: chord.session.Now) {
     f.guests[i].gather()
     let its = f.guests.remove(i) catch { NotFound { .. } => return }
     f.roster.close(its.key)
-    f.drop_asks(its.asks)
+    f.drop_asks(its.key, its.asks)
     f.give_up(its.key, closed_words(its.name))
     f.answer(ask, .Closed { name: its.name.clone(), unread: its.unread.len() })
     if its.failed.is_none() { f.end(its, now) }
@@ -342,7 +343,7 @@ priv fn Front.follow(mut f: Front, now: chord.session.Now) {
     loop {
         f.drain(now)
         for fate in std.mem.take(mut f.fates) { if fate.of is .Session { id } { if f.of_session(id) is .Some(i) { f.guests[i].fail("${f.guests[i].name}${fate.words}") } } }
-        for i in 0..f.guests.len() { if f.guests[i].failed.is_some() { f.drop_asks(std.mem.take(mut f.guests[i].asks)) } }
+        for i in 0..f.guests.len() { if f.guests[i].failed.is_some() { f.drop_asks(f.guests[i].key, std.mem.take(mut f.guests[i].asks)) } }
         f.settle(now)
         // A no has the agent go on, which the server may say something of.
         if !f.raise(now) { break }
@@ -394,7 +395,7 @@ priv fn Front.read(mut f: Front, line: str, now: chord.session.Now) {
         },
         "_chord/session/state" => if f.of_session(session) is .Some(i) { f.guests[i].turns_to(word(params, "state"), word(params, "origin")) },
         "$$/cancel_request" => if params.get("requestId") is .Some(its) { f.takes_back(chord.json.written(its)) },
-        "elicitation/complete" => f.link_done(word(params, "elicitationId")),
+        "elicitation/complete" => f.link_done(word(params, BY), word(params, "elicitationId")),
         _ => if method == PERMISSION || method == FORM { if f.over_session(session) is .Some(i) { f.asked_by(i, id, method, params, now) } },
     }
 }
@@ -510,7 +511,7 @@ priv fn Guest.standing(g: Guest) -> chord.serving.Standing {
     if g.failed is .Some(why) { return .Failed { why: why.clone() } }
     if g.session.is_none() { return .Starting }
     // One of its own agents may ask when its turn is long over.
-    if !g.asks.is_empty() { return .Waits { asked: g.asks[0].asked.clone() } }
+    if !g.asks.is_empty() { return .Waits { asked: g.asks[0].asked.clone(), is_held: g.asks[0].question.is_none() } }
     if g.turns.is_empty() && g.turning == .None { .Idle } else { .Working }
 }
 

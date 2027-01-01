@@ -196,7 +196,7 @@ fn Server.heard_beside(mut s: Server, i: u64, k: u64, heard: Heard, now: chord.s
             s.entries[i].routes[k].has_heard(wait)
             for each in std.mem.replace(mut s.entries[i].asks_beside, []) { if each.session == session && each.out.wait == wait { s.withdraw(each.out.call) } else { s.entries[i].asks_beside.push(each.clone()) } }
         },
-        .Up { up: .Followed { params } } => s.tell("elicitation/complete", params),
+        .Up { up: .Followed { params } } => s.followed(i, s.entries[i].routes[k].session, params),
         .Up { up: .Watched { running, ended } } => s.pass(i, k, Word { update: "", monitors: .Some((running.clone(), ended.clone())) }, now),
         .Up { up: .Cancelled { .. } } => s.entries[i].routes[k].is_cancelling = true,
         .TurnOver { turn, end, .. } => {

@@ -81,7 +81,7 @@ pub fn Stdio.hear(mut s: Stdio, line: str) -> Vec<Told> {
         return s.begin(its, root)
     }
     match met.asked(its, method, root.get("params")) {
-        .Said { answer } => back(answer.clone()),
+        .Said { answer } => back(answer),
         .Called { id: of, call, .. } => {
             if answer_unasked(met.role, call) is .Some(value) { return back(value.answer_outside(of)) }
             s.asked += 1

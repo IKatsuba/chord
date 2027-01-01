@@ -42,7 +42,7 @@ test "stdio: each message of a client's is answered as it was" {
         out.push(if said is .Some(its) { "< $its" } else { "  nothing\n" })
     }
     provide { std.sys.SystemFs } {
-        if out != (std.sys.Fs.read_text("core/serving/stdio.txt") catch { _ => "" }) {
+        if out != std.sys.Fs.read_text("core/serving/stdio.txt")? {
             std.sys.Fs.make_dir_all("build/cases/core/serving")?
             std.sys.write_text("build/cases/core/serving/stdio.txt", out)?
             assert "see build/cases/core/serving/stdio.txt" == ""

@@ -1,5 +1,5 @@
 Workspace {
-    members: ["cells", "core", "cellkit", "app", "tool/chord", "tool/dev", "tool/ending", "tool/fake", "tool/gating", "tool/hosting", "tool/release", "tool/walling", "site"]
+    members: ["cells", "core", "cellkit", "app", "tool/chord", "tool/command", "tool/dev", "tool/ending", "tool/fake", "tool/gating", "tool/hosting", "tool/release", "tool/walling", "site"]
     grants: [
         Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] },
         Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] },

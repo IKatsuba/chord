@@ -7919,3 +7919,22 @@ ACP Registry lists 1.0.124, an npm alpha. Launch words and variables stayed.
 - **Droid's questions are not confirmed.** The text of their form cannot be
   read in droid 1.44.1's package, as in 1.39.0's (CHD-671). Where it changed
   they show as a plain form, which can still be answered.
+
+## CHD-879: the release brings up Docker and its Linux container itself
+
+The owner's word of 2 January 2027: a release starts what it needs, and no
+script has to run before it.
+
+- **It comes after the checks that only ask**, and before the npm sign-in and
+  the version commit. A failed start so costs nothing that cannot be undone.
+  A run without `build` and `selftest` does not touch Docker.
+- **Docker is started by its context**, OrbStack or Docker Desktop, and stays
+  on. With another context or `DOCKER_HOST` the release says what to do.
+- **The container goes back to how it stood.** One that was missing is
+  removed, one that was stopped is stopped, one that ran is left alone. It is
+  acted on by its id and only with the label of `box.ts`. `box.ts down` would
+  remove the machine of the live scripts as well. The image stays.
+- **A cleanup that fails is told** and changes nothing about how the run ended.
+- **Ctrl+C ends the program that runs**, and the release then refuses the
+  stage, cleans up and gives its lock back. Under `blood run` the prompt is
+  back before that is done. A closed terminal or a KILL leaves the container.

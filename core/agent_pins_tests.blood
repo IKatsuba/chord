@@ -1,0 +1,14 @@
+namespace chord.agents
+
+test "npx and uvx pin stable releases, including packages with an npm scope" {
+    for agent in known() {
+        match agent.runner {
+            .Cli | .Settings => continue,
+            .Npx | .Uvx => (),
+        }
+        let parts = agent.pinned().split("@")
+        let version = parts[parts.len() - 1]
+        assert chord.versions.valid(version) == .Some(version.clone())
+        assert !version.contains("-")
+    }
+}

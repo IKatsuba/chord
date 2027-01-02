@@ -177,7 +177,7 @@ priv fn ToolCall.merge(mut c: ToolCall, move change: CallChange) {
     if change.is_cut { c.is_cut = true }
     if move change.content is .Some(content) {
         for each in content { if each is .Terminal { id } { let _ = c.terminal(id) } }
-        c.content = move content
+        c.content = if c.takes_rest(content) { [] } else { move content }
     }
     // In this order: one update may carry the last of the output and the exit together.
     if move change.folder is .Some(folder) {
@@ -201,6 +201,22 @@ priv fn ToolCall.merge(mut c: ToolCall, move change: CallChange) {
         if exit.code.is_some() { c.terminals[at].exit_code = exit.code }
         if exit.signal is .Some(signal) { c.terminals[at].signal = .Some(cells.left_by(signal)) }
     }
+}
+
+/// Codex's adapter gives the whole output as the call's text where its terminal got only a part of it. It goes into the terminal then,
+/// or what both have would be shown twice. False where the text is anything else.
+priv fn ToolCall.takes_rest(mut c: ToolCall, content: Vec<Content>) -> bool {
+    let .Some(at) = c.places.get_cloned(c.id) else { return false }
+    if content.len() != 1 { return false }
+    let .Text { text } = content[0] else { return false }
+    let shown = c.terminals[at].screen.text()
+    let whole = cells.left_by(text)
+    if shown.is_empty() || whole.len() <= shown.len() { return false }
+    // Of a long one only the end was kept.
+    if !(if c.terminals[at].screen.is_cut { whole.contains(shown) } else { whole.starts_with(shown) }) { return false }
+    c.terminals[at].screen = cells.Screen.new()
+    c.terminals[at].screen.write(text, OUTPUT_LIMIT)
+    true
 }
 
 /// Where the call's terminal `id` stands; one it did not have is there from now on.

@@ -45,6 +45,29 @@ test "each of many terminals of a call keeps its place and its own output" {
     } else { assert false }
 }
 
+/// The text of the call's terminal, and how much content it has, after `piece` was written there and `text` came as its content.
+priv fn ended_with(piece: str, text: str, terminal: str = "a") -> (str, u64) needs { std.test.Asserts } fails { std.json.Bad } {
+    let t = Transcript.new()
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"$terminal\",\"data\":${chord.json.encoded(piece)}}}")?
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"status\":\"completed\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":${chord.json.encoded(text)}}}],\"_meta\":{\"terminal_exit\":{\"terminal_id\":\"$terminal\",\"exit_code\":0}}")?
+    if t.entries[0].body is .Tool { call } { (call.terminals[0].screen.text(), call.content.len()) } else { ("", 0) }
+}
+
+test "the whole output that comes as text after a part of it takes the part's place in the terminal" {
+    assert ended_with("one\r\ntw", "one\r\ntwo\r\nthree")? == ("one\ntwo\nthree", 0)
+    // A long one, of which the terminal has only the end.
+    let long = "line\n".repeat(10000)
+    let (text, content) = ended_with("${long}en", "${long}end")?
+    assert content == 0 && text.ends_with("line\nend") && text.len() < long.len()
+}
+
+test "text that is not the whole of a terminal's output stays beside it" {
+    assert ended_with("one", "one")? == ("one", 1)
+    assert ended_with("one", "Exit: one")? == ("one", 1)
+    assert ended_with("", "one")? == ("", 1)
+    assert ended_with("one", "one two", "other")? == ("one", 1)
+}
+
 test "a review of a call that is not there changes nothing" {
     let t = Transcript.new()
     t.reviewed("gone", Review { outcome: "caution", reason: "why" })

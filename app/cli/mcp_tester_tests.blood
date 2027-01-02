@@ -1,0 +1,43 @@
+namespace chord.cli
+
+test "mcp: help never hides a forbidden argument, including a fake command in the shipped build" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-mcp-args-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for fake in [false, true] {
+            let caller = a_fake(root, ["mcp", "--help", "--agent-command=scripted"])?
+            caller.is_fake = fake
+            let result = run(caller)
+            assert result.serves.is_none()
+            if fake { assert result.status == 2 && err_of(result).contains("cannot be combined with other options") } else { assert result.status == 2 && err_of(result).contains("Unknown option \"--agent-command\"") }
+            caller.args = ["mcp", "-h", "--", "codex"]
+            let extra = run(caller)
+            assert extra.status == 2 && extra.serves.is_none() && err_of(extra) == "chord: Too many arguments: codex\n"
+        }
+    }
+}
+
+test "mcp: the physical parent of a link supplies both settings and servers" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-mcp-parent-")?
+        let made = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(made)?
+        let caller = a_fake(root, ["mcp"])?
+        caller.is_fake = false
+        std.sys.Fs.make_dir_all("$root/project/sub")?
+        std.sys.Fs.make_dir_all("$root/project/.chord")?
+        std.sys.Fs.symlink("$root/project/sub", "$root/work/link")?
+        std.sys.write_text("$root/project/.chord/settings.json", r#"{"agents":{"codex":{"model":"local","permissionMode":"ask"}}}"#)?
+        std.sys.write_text("$root/project/.mcp.json", r#"{"mcpServers":{"fixture":{"command":"stand-in"}}}"#)?
+        let .Some(given) = run(caller).serves else { return assert false }
+        let serving = given.clone()
+        let .Ok(spec) = serving.place_order("$root/work/link/..", Order { agent: "codex", model: .Some("named") }).spec else { return assert false }
+        assert spec.cwd == "$root/project" && spec.brought.servers.len() == 1
+        assert spec.model is .Some(model) && model.id == "named" && model.is_required && model.is_confirmed
+        assert spec.mode is .Some(mode) && mode.id == "ask" && !mode.is_required && !mode.is_confirmed
+        let .Ok(home) = serving.place_order("$root/work", Order { agent: "codex" }).spec else { return assert false }
+        assert home.mode.is_none() && home.model.is_none() && home.brought.servers.is_empty()
+    }
+}

@@ -80,8 +80,8 @@ chord -p "Explain this project"                # the reply on stdout, then exit
 git diff | chord -p "Review this" --output-format json
 ```
 
-`--help` shows usage; `agents --help` and `acp --help` describe those
-commands. `--version` prints `chord <version>`; `-V` prints the version alone.
+`chord --help` lists commands. Each has its own help, as in `chord mcp --help`.
+`--version` prints `chord <version>` and `-V` prints the version alone.
 Invalid arguments exit 2, including repeated options and help or version
 combined with other options. `-p` refuses model, continue and resume flags;
 `--dangerously-skip-permissions` requires `-p`.
@@ -1132,6 +1132,91 @@ even if the deadline expires.
 spawned has stopped or has been sent SIGKILL. **What does not:** chord
 itself receiving SIGKILL, its event loop blocking synchronously, a process
 leaving its group, or a process group id being reused before cleanup.
+
+## `chord mcp`
+
+In Claude Code you can say “Ask Codex what it thinks of this diff.”
+The client starts `chord mcp` on stdin and stdout. It can open an agent
+on any runtime chord knows, read the reply and ask a follow-up.
+
+### Setup
+
+Put `chord` on PATH and sign in to each agent you want to use.
+Run the add command for your client. In Claude Code it applies to you
+in the current project. In Codex it goes in your user configuration.
+
+| Client | Add | Remove |
+| --- | --- | --- |
+| Claude Code | `claude mcp add chord-mcp -- chord mcp` | `claude mcp remove chord-mcp` |
+| Codex | `codex mcp add chord-mcp -- chord mcp` | `codex mcp remove chord-mcp` |
+
+Keep the name `chord-mcp`. Using `chord` in Codex can hide chord's own
+server for messages and teams, even in the window.
+
+For Cursor or any other stdio MCP client, set the command to `chord` and
+the arguments to `["mcp"]`. **We haven't tried this with the real Claude
+Code, Codex or Cursor yet.** The live check uses a scripted client and agent.
+
+### Tools
+
+| Tool | What it does |
+| --- | --- |
+| `list_agents` | Lists runtimes. Give `agent` to read its models, modes and efforts. This may start it briefly. |
+| `get_budgets` | Reads Claude and Codex usage limits. Give `agents` to select runtimes. |
+| `list_sessions` | Lists agents opened here, their ids, names, runtimes, models, modes, folders, states and unread counts. |
+| `open_agent` | Starts `agent` with `prompt` and waits for its reply. Optional fields are `name`, `cwd`, `model`, `effort` and `mode`. |
+| `send_message` | Sends `text` and waits for that message's reply. A busy agent queues it as a separate turn. |
+| `read_reply` | Gives all unread replies, oldest first. With none unread, it waits or, if idle, repeats the last batch marked as read. |
+| `close_agent` | Stops the agent and closes its session. Its record stays. |
+
+The last three tools take the agent's id or name in `to`. Each wait for
+a reply lasts up to 50 seconds. If the agent is still starting or working,
+call `read_reply` with the returned id. Recover a lost id with `list_sessions`.
+
+Cancelling a call ends the wait. The turn goes on, queued messages stay
+queued and `read_reply` can still get the answer. Only `close_agent`
+stops a running turn.
+
+### Permissions
+
+`cwd` is an absolute path and defaults to the server's working directory.
+Choose a folder you trust. Its `.chord/settings.json` and `.mcp.json`
+can set permissions and start servers. Your settings apply wherever the
+call leaves out the mode, model or effort. The agent must confirm a mode
+or model named in the call before chord sends the prompt. It can fall
+back to its own effort.
+
+**Check the mode when your client asks to allow `open_agent`.** Allowing
+it permanently gives up that chance to see what the caller chose.
+
+Permission requests use MCP form elicitation. Without it, chord refuses
+immediately and says why. Otherwise, if no call is waiting for the agent,
+chord holds the question.
+`list_sessions` shows `waiting`. Use `read_reply` to bring up the question.
+If it returns unread replies first, call it again. While the question is
+open, chord pauses the 50-second wait. Your client may still time out.
+
+Only an offered choice counts. If the client declines, sends an invalid
+answer or leaves the question open for 10 minutes,
+chord refuses and tells the caller why. A client's policy or hook can answer
+for you. chord can't tell who answered. Forms and HTTP or HTTPS links also
+need client support.
+
+### Limits
+
+You can have eight agents open at once. They close when the client
+disconnects. A new connection starts empty. Use `/resume` in the window
+to reopen a recorded session.
+
+The client has no tools for teams, tasks, monitors, settings or clearing
+a session. Agents can still open children and run teams if they support
+MCP over HTTP and their settings allow chord's own server.
+
+To prevent loops, `chord mcp` refuses `open_agent` if `CHORD_MCP_DEPTH`
+is set or it sees another `chord mcp` among its parent processes. The
+other tools still work. If the variable is lost, a wrapper, a change of
+parent, a container or another machine can hide that ancestry. The guard
+doesn't stop an agent running `chord -p` or `chord acp` itself.
 
 ## Settings
 

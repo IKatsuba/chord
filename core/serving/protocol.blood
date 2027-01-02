@@ -140,10 +140,13 @@ pub fn meant(head: Head, body: [u8], met: Option<Met>) -> Meant {
 
 priv fn said(move answer: Answer) -> Meant { .Said { answer } }
 
-priv fn bad(id: Option<str>, code: i64, message: str, why: str) -> Meant { said(Answer { status: 400, body: failed(id, code, message, if why.is_empty() { "" } else { chord.json.encoded("FormatException: $why") }) }) }
+priv fn bad(id: Option<str>, code: i64, message: str, why: str) -> Meant { said(rejected(id, code, message, why)) }
+
+/// The answer to what is no sound message, or not one for now.
+fn rejected(id: Option<str>, code: i64, message: str, why: str) -> Answer { Answer { status: 400, body: failed(id, code, message, if why.is_empty() { "" } else { chord.json.encoded("FormatException: $why") }) } }
 
 /// A request in a session, sound as one.
-priv fn Met.asked(met: Met, id: str, method: str, params: Option<std.json.DocNode>) -> Meant {
+fn Met.asked(met: Met, id: str, method: str, params: Option<std.json.DocNode>) -> Meant {
     if method == "initialize" { return bad(.Some(id.clone()), INVALID_REQUEST, "Invalid Request: Server already initialized", "") }
     if method == "ping" { return said(met.result(id, "{}")) }
     if !met.is_ready { return said(met.failure(id, INVALID_REQUEST, "Received $method before notifications/initialized.")) }
@@ -192,7 +195,10 @@ priv fn Met.result(met: Met, id: str, result: str) -> Answer { event(met.id, id,
 
 priv fn Met.failure(met: Met, id: str, code: i64, message: str) -> Answer { event(met.id, id, "\"error\":{\"code\":$code,\"message\":${chord.json.encoded(message)}}") }
 
-priv fn event(session: str, id: str, rest: str) -> Answer { Answer { kind: .Events, session: .Some(session.clone()), body: "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":$id,$rest}\n\n" } }
+/// What stands before a message in an event; an empty line ends it.
+const EVENT: str = "event: message\ndata: "
+
+fn event(session: str, id: str, rest: str) -> Answer { Answer { kind: .Events, session: .Some(session.clone()), body: "$EVENT{\"jsonrpc\":\"2.0\",\"id\":$id,$rest}\n\n" } }
 
 priv fn content(words: str, is_error: bool, value: str) -> str {
     let beside = if value.is_empty() { "" } else { ",\"structuredContent\":$value" }
@@ -256,7 +262,7 @@ priv fn host_end(host: str) -> u64 {
 }
 
 /// Whether a first request opens a session.
-priv fn is_hello(root: Option<std.json.DocNode>) -> bool {
+fn is_hello(root: Option<std.json.DocNode>) -> bool {
     let .Some(r) = root else { return false }
     if !r.is_object() || !is_text(r.get("jsonrpc"), "2.0") || !is_text(r.get("method"), "initialize") { return false }
     let .Some(id) = r.get("id") else { return false }
@@ -268,7 +274,7 @@ priv fn is_hello(root: Option<std.json.DocNode>) -> bool {
 }
 
 /// The version a session is in: the one asked for, if it can be.
-priv fn version_for(root: std.json.DocNode) -> str {
+fn version_for(root: std.json.DocNode) -> str {
     if root.get("params") is .Some(params) { if params.get("protocolVersion") is .Some(v) {
         let asked = v.as_str() ?? ""
         if VERSIONS.contains(asked) { return asked }
@@ -276,12 +282,12 @@ priv fn version_for(root: std.json.DocNode) -> str {
     NEWEST
 }
 
-priv fn is_text(n: Option<std.json.DocNode>, what: str) -> bool { if n is .Some(its) { if its.as_str() is .Some(text) { text == what } else { false } } else { false } }
+fn is_text(n: Option<std.json.DocNode>, what: str) -> bool { if n is .Some(its) { if its.as_str() is .Some(text) { text == what } else { false } } else { false } }
 
 priv fn is_any_text(n: Option<std.json.DocNode>) -> bool { if n is .Some(its) { its.is_str() } else { false } }
 
 /// An id: a text, or a whole number however it is written.
-priv fn id_in(root: std.json.DocNode, key: str) -> Option<str> {
+fn id_in(root: std.json.DocNode, key: str) -> Option<str> {
     let .Some(id) = root.get(key) else { return .None }
     if id.as_str() is .Some(text) { return .Some(chord.json.encoded(text)) }
     match chord.json.number_of(id) {
@@ -307,7 +313,7 @@ const REQUESTS: Vec<str> = [
 
 /// What is wrong with a message, in the Dart app's server's words. It also looks into what the methods take that no server without them is asked for;
 /// here such a request is told that there is no such method.
-priv fn fault_of(root: std.json.DocNode) -> Option<str> {
+fn fault_of(root: std.json.DocNode) -> Option<str> {
     if !is_text(root.get("jsonrpc"), "2.0") { return .Some("Invalid JSON-RPC version: ${if root.get("jsonrpc") is .Some(v) { chord.json.bare(v) } else { "null" }}") }
     let has_result = root.get("result").is_some()
     let has_error = root.get("error").is_some()

@@ -1,0 +1,82 @@
+namespace chord.app
+
+/// Keep request numbers explicit so a late cancellation can target an older answer.
+priv fn Desk.ask_scout(mut d: Desk, id: u64, tool: str, more: str = "", meta: str = "") -> str {
+    d.f.hear("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":{\"to\":\"scout\"$more}$meta}}", desk_time(d.ms))
+    d.collect_lines()
+}
+
+priv fn desk_time(ms: u64) -> chord.session.Now { chord.session.Now { ms, wall: ms } }
+
+priv fn Desk.collect_lines(mut d: Desk) -> str { std.text.join(std.mem.take(mut d.f.out), "") }
+
+priv fn Desk.retract(mut d: Desk, id: u64) {
+    d.f.hear("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$id}}", desk_time(d.ms))
+}
+
+priv fn Desk.chunk(mut d: Desk, proc: u64, text: str) {
+    let line = "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}}}"
+    d.f.take([.Lines { proc, lines: [line] }], desk_time(d.ms))
+}
+
+test "front: repeats take no extra places among eight distinct answers and cancellations restore turn order" {
+    let (d, proc) = with_two_unread()
+    assert d.ask_scout(3, "read_reply").contains("\"asked\":\"Second\"")
+    for id in 4..=11 {
+        assert d.ask_scout(id, "send_message", ",\"text\":\"next\"").is_empty()
+        d.chunk(proc, "turn$id")
+        let done = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"stopReason\":\"end_turn\"}}"
+        d.f.take([.Lines { proc, lines: [done] }], desk_time(d.ms))
+        assert is_answer(d.collect_lines(), id, ["\"text\":\"turn$id\""])
+    }
+    for id in 12..=21 { assert is_answer(d.ask_scout(id, "read_reply"), id, ["\"text\":\"turn11\",\"read\":true"]) }
+    // Call 3 has fallen out. Call 11 gave its place to the last repeat.
+    for id in [3u64, 11, 12, 20, 10, 4, 21, 21] { d.retract(id) }
+    assert is_answer(d.ask_scout(22, "read_reply"), 22, [r#""replies":[{"text":"turn4"},{"text":"turn10"},{"text":"turn11"}]"#])
+}
+
+test "front: a timed out send leaves its partial reply for a later reader after the agent exits" {
+    let (d, proc) = with_two_unread()
+    let _ = d.ask_scout(3, "read_reply")
+    let progress = d.ask_scout(4, "send_message", ",\"text\":\"again\"", ",\"_meta\":{\"progressToken\":\"watch\"}")
+    assert progress.contains(r#""progressToken":"watch","progress":1"#)
+    d.chunk(proc, "partial")
+    d.ms += 10_000
+    d.f.due(desk_time(d.ms))
+    assert d.collect_lines().contains(r#""progressToken":"watch","progress":2"#)
+    assert d.ask_scout(5, "read_reply").is_empty()
+    d.ms += 40_000
+    d.f.due(desk_time(d.ms))
+    let late = d.collect_lines()
+    assert is_answer(late, 4, ["\"state\":\"working\""]) && !late.contains("partial")
+    d.retract(5)
+    d.f.take([.Gone { proc, exit: .Code { code: 1 }, words: chord.host.Words { tail: "gone" } }], desk_time(d.ms))
+    assert d.collect_lines().is_empty()
+    d.retract(3)
+    let all = d.ask_scout(6, "read_reply")
+    assert is_answer(all, 6, [r#""replies":[{"text":"one"},{"text":"two"},{"text":"partial","error":"#, "\"asked\":\"First\"", "\"asked\":\"Second\""], true)
+    d.retract(6)
+    assert is_answer(d.ask_scout(7, "read_reply"), 7, ["\"text\":\"partial\"", "\"asked\":\"Second\""], true)
+}
+
+test "front: closing or leaving with a queue answers only the clients that are still waiting" {
+    for close in [true, false] {
+        let (d, _) = with_two_unread()
+        let _ = d.ask_scout(3, "read_reply")
+        assert d.ask_scout(4, "send_message", ",\"text\":\"first\"").is_empty()
+        assert d.ask_scout(5, "send_message", ",\"text\":\"second\"").is_empty()
+        assert d.ask_scout(6, "read_reply").is_empty()
+        assert d.ask_scout(7, "send_message", ",\"text\":\"third\"").is_empty()
+        d.retract(5)
+        let said = if close { d.ask_scout(8, "close_agent") } else {
+            d.f.leave(true, desk_time(d.ms))
+            d.collect_lines()
+        }
+        let lines = said.lines()
+        assert lines.len() == if close { 4 } else { 3 }
+        for id in [4u64, 6, 7] {
+            assert lines.any({ line => is_answer(line, id, ["scout was closed while this call waited"], true) })
+        }
+        if close { assert is_answer(lines[3], 8, ["\"closed\":\"scout\""]) }
+    }
+}

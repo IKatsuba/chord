@@ -1,0 +1,17 @@
+namespace chord.host
+
+test "above: an unreadable intermediate process cannot hide a kept ancestor on either system" {
+    let linux = words_at(b"/work space/chord-fake\0--kept\07,8\0mcp\0")
+    let mac = mac_words(b"\x04\0\0\0/bin/chord\0\0/bin/chord\0--kept\07,8\0mcp\0X=1\0")
+    for args in [linux, mac] {
+        assert args.len() == 4 && args[2] == "7,8"
+        assert has_mcp_above(42, { pid => pid - 1 }, { pid => if pid == 40 { args.clone() } else { [] } })
+    }
+    assert parent_in(b"42 (x ) S 9) S 41 9 2") == 41
+}
+
+test "above: neither a truncated word nor the environment following argv supplies the command" {
+    assert !serves_mcp(words_at(b"/bin/chord\0--kept\07\0mcp"))
+    assert !serves_mcp(mac_words(b"\x01\0\0\0/bin/chord\0\0chord\0mcp\0"))
+    assert !serves_mcp(words_at(b"/bin/chord\0\0mcp\0"))
+}

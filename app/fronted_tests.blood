@@ -1,0 +1,610 @@
+/// What a client of `chord mcp` hears of the agents it opens: whose reply each call has, how long it waits, and what is left of those that fail.
+namespace chord.app
+
+/// A front with a client that said hello, and what the agents hear, as `PROC LINE`. `ms` is the time.
+struct Desk { f: Front, agents: Vec<str> = [], starts: Vec<chord.host.Program> = [], ms: u64 = 1000, asked: u64 = 0 }
+
+fn Desk.now(d: Desk) -> chord.session.Now { chord.session.Now { ms: d.ms, wall: d.ms } }
+
+/// `can` is what the client declares, as JSON.
+fn desk(can: str = "{}", env: Vec<str> = [], is_below: bool = false) -> Desk {
+    let d = Desk { f: Front.new(chord.host.Environment.of(env), is_below) }
+    d.f.begin(chord.cli.scripted("x"), d.now())
+    assert d.says("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":$can,\"clientInfo\":{\"name\":\"c\",\"version\":\"1\"}}}").contains("\"protocolVersion\":\"2025-11-25\"")
+    assert d.says("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") == ""
+    d
+}
+
+/// A line of the client's, and what it hears of it. `codex` and `claude` are there to be started.
+fn Desk.says(mut d: Desk, line: str) -> str {
+    let now = d.now()
+    d.f.hear(line, now)
+    for look in std.mem.replace(mut d.f.server.looks, []) {
+        let .Some(asked) = look.order else { continue }
+        if !(asked.agent is "codex" | "claude") {
+            d.f.placed(look.ask, .Err(chord.cli.no_runtime(asked.agent, ["claude", "codex"])), now)
+            continue
+        }
+        d.f.placed(look.ask, .Ok(chord.session.Spec { agent: asked.agent.clone(), command: .Argv { argv: ["x"] }, cwd: look.cwd.clone(), model: named(asked.model), mode: named(asked.mode) }), now, .Some(chord.cli.scripted("x")))
+    }
+    d.heard()
+}
+
+fn Desk.heard(mut d: Desk) -> str {
+    for each in std.mem.replace(mut d.f.server.to_agents, []) {
+        match each {
+            .Write { proc, line } => d.agents.push("$proc ${line.trim()}"),
+            .Stop { proc } => d.agents.push("$proc stop"),
+            .Start { program, .. } => d.starts.push(program.clone()),
+            _ => {},
+        }
+    }
+    std.text.join(std.mem.replace(mut d.f.out, []), "")
+}
+
+/// Calls a tool by the next number.
+fn Desk.calls(mut d: Desk, tool: str, arguments: str, meta: str = "") -> str {
+    d.asked += 1
+    d.says("{\"jsonrpc\":\"2.0\",\"id\":${d.asked},\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$arguments$meta}}")
+}
+
+fn Desk.opens(mut d: Desk, name: str, runtime: str = "codex") -> str { d.calls("open_agent", "{\"agent\":\"$runtime\",\"prompt\":\"Look\",\"name\":\"$name\"}") }
+
+fn Desk.takes_back(mut d: Desk, call: u64) -> str { d.says("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$call}}") }
+
+fn Desk.agent(mut d: Desk, proc: u64, line: str) -> str {
+    d.f.take([.Lines { proc, lines: ["{\"jsonrpc\":\"2.0\",$line}"] }], d.now())
+    d.heard()
+}
+
+/// The agent opened last, which each of these is of: its program, and what it was asked last.
+fn Desk.proc(d: Desk) -> u64 {
+    let n = d.f.server.entries.len() - 1
+    d.f.server.entries[n].app.procs[0]
+}
+
+fn Desk.up(mut d: Desk, proc: u64, session: str = "s") -> str {
+    let _ = d.agent(proc, "\"id\":0,\"result\":{\"protocolVersion\":1}")
+    d.agent(proc, "\"id\":1,\"result\":{\"sessionId\":\"$session\",${offers("big", "ask")}}")
+}
+
+fn Desk.writes(mut d: Desk, proc: u64, text: str, session: str = "s") -> str {
+    d.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}}")
+}
+
+fn Desk.updates(mut d: Desk, proc: u64, update: str) -> str { d.agent(proc, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":{$update}}") }
+
+/// The end of the turn that request `id` of chord's began; its first prompt is 2.
+fn Desk.stops(mut d: Desk, proc: u64, id: u64, reason: str = "end_turn") -> str { d.agent(proc, "\"id\":$id,\"result\":{\"stopReason\":\"$reason\"}") }
+
+fn Desk.dies(mut d: Desk, proc: u64, tail: str = "") -> str {
+    d.f.take([.Gone { proc, exit: .Code { code: 1 }, words: chord.host.Words { tail: tail.clone() } }], d.now())
+    d.heard()
+}
+
+fn Desk.passes(mut d: Desk, ms: u64) -> str {
+    d.ms += ms
+    d.f.due(d.now())
+    d.heard()
+}
+
+/// Whether this is the one answer to `call`, and an error where it should be, and has each of these in the value.
+fn is_answer(said: str, call: u64, parts: Vec<str>, is_error: bool = false) -> bool {
+    said.lines().len() == 1 && said.contains("\"id\":$call,\"result\"") && said.contains("\"isError\":true") == is_error && parts.all({ part => said.contains(part) })
+}
+
+/// Words of the value alone.
+priv fn error_of(why: str) -> str { "\"structuredContent\":{\"error\":${chord.json.encoded(why)}}" }
+
+fn Desk.sessions(mut d: Desk) -> str { d.calls("list_sessions", "{}") }
+
+const BEGINS_OWN: str = "\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codebuddy.ai/unsolicitedTurn\":{}}"
+const ENDS_OWN: str = "\"sessionUpdate\":\"session_end\""
+
+test "front: the answer to an opening is the reply of its first turn, and the last one is there to be read again" {
+    let d = desk()
+    assert d.opens("scout") == ""
+    let proc = d.proc()
+    assert d.up(proc) == ""
+    assert d.agents.any({ each => each.contains("\"session/prompt\"") && each.contains("\"Look\"") })
+    assert d.writes(proc, "Found") == "" && d.writes(proc, " it") == ""
+    let id = d.f.guests[0].id.clone()
+    assert is_answer(d.stops(proc, 2), 1, ["\"id\":\"$id\",\"name\":\"scout\",\"agent\":\"codex\",\"model\":\"big\",\"mode\":\"ask\",\"state\":\"idle\"", "\"replies\":[{\"text\":\"Found it\"}]", "scout (codex, id $id) replied."])
+    for to in [id.clone(), "scout"] { assert is_answer(d.calls("read_reply", "{\"to\":\"$to\"}"), d.asked, ["\"replies\":[{\"text\":\"Found it\",\"read\":true}]", "scout has said nothing new; this is what you were last given."]) }
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[{\"id\":\"$id\",\"name\":\"scout\",\"runtime\":\"codex\",\"model\":\"big\",\"mode\":\"ask\",\"cwd\":\"/w\",\"state\":\"idle\",\"unread\":0}]"])
+    assert d.f.calls.is_empty() && d.f.wake(d.now()).is_none()
+}
+
+test "front: a call waits 50 s and not one more, the turn goes on, and its reply is read by the next" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    assert d.passes(49_999) == "" && d.f.wake(d.now()) == .Some(1)
+    let id = d.f.guests[0].id.clone()
+    assert is_answer(d.passes(1), 1, ["\"state\":\"starting\"", "scout (codex, id $id) is still starting. read_reply with to"])
+    assert d.up(proc) == ""
+    assert d.calls("read_reply", "{\"to\":\"scout\"}") == ""
+    let _ = d.writes(proc, "half")
+    assert is_answer(d.passes(50_000), 2, ["\"state\":\"working\"", "scout (codex, id $id) is still working."])
+    assert !d.sessions().contains("half")
+    assert d.stops(proc, 2) == ""
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"half\"}]"])
+}
+
+test "front: a client that wants to hear of it is told at once and every 10 s that a call goes on" {
+    let d = desk()
+    let said = d.calls("open_agent", "{\"agent\":\"codex\",\"prompt\":\"Look\",\"name\":\"scout\"}", ",\"_meta\":{\"progressToken\":\"t\"}")
+    assert said.contains("\"progressToken\":\"t\",\"progress\":1,\"message\":\"scout is starting · 0 s\"")
+    let proc = d.proc()
+    assert d.up(proc) == "" && d.f.wake(d.now()) == .Some(10_000)
+    assert d.passes(9_999) == ""
+    assert d.passes(1).contains("\"progress\":2,\"message\":\"scout is working · 10 s\"")
+    assert d.passes(10_000).contains("\"progress\":3,\"message\":\"scout is working · 20 s\"")
+    assert is_answer(d.stops(proc, 2), 1, ["scout ended its turn without a reply."])
+    assert d.passes(60_000) == ""
+}
+
+test "front: who takes a call back hears nothing, and the reply stays unread until a call has it" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    assert d.takes_back(1) == ""
+    let _ = d.writes(proc, "Found")
+    assert d.stops(proc, 2) == "" && d.f.server.entries.len() == 1
+    assert is_answer(d.sessions(), d.asked, ["\"state\":\"idle\",\"unread\":1"])
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"Found\"}]"])
+    assert is_answer(d.sessions(), d.asked, ["\"unread\":0"])
+}
+
+test "front: a message has the reply to itself, in whatever order they queue, and what else is unread is counted" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    // These two are sent before there is a session, one of them for nobody.
+    assert d.calls("send_message", "{\"to\":\"scout\",\"text\":\"second\"}") == "" && d.takes_back(2) == ""
+    assert d.calls("send_message", "{\"to\":\"scout\",\"text\":\"third\"}") == ""
+    let _ = d.up(proc)
+    let _ = d.writes(proc, "one")
+    // With more to come, chord hears out what an agent says behind its answer.
+    assert d.stops(proc, 2) == ""
+    let _ = d.writes(proc, "!")
+    assert is_answer(d.passes(1_000), 1, ["{\"text\":\"one!\"}", "\"state\":\"working\""])
+    let _ = d.writes(proc, "two")
+    assert d.stops(proc, 3) == "" && d.passes(1_000) == ""
+    let _ = d.writes(proc, "three")
+    assert is_answer(d.stops(proc, 4, "max_tokens"), 3, ["\"replies\":[{\"text\":\"three\",\"stopped\":\"max_tokens\"}]", "It stopped early: max_tokens.", "\"unread\":1", "1 earlier reply is unread; read_reply gives it."])
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"two\"}]"])
+    // What is repeated is what was given last, not what was said last.
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"two\",\"read\":true}]"])
+    let order = [each.clone() for each in d.agents if each.contains("\"session/prompt\"")]
+    assert order.len() == 3 && order[0].contains("Look") && order[1].contains("second") && order[2].contains("third")
+}
+
+test "front: what an agent says in a turn of its own is a reply nobody asked for, and the answer to no message" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    assert is_answer(d.stops(proc, 2), 1, ["\"state\":\"idle\""])
+    // One that says nothing is none.
+    let _ = d.updates(proc, BEGINS_OWN)
+    assert is_answer(d.sessions(), d.asked, ["\"state\":\"working\",\"unread\":0"])
+    let _ = d.updates(proc, ENDS_OWN)
+    assert is_answer(d.sessions(), d.asked, ["\"state\":\"idle\",\"unread\":0"])
+    let _ = d.updates(proc, BEGINS_OWN)
+    let _ = d.writes(proc, "By the way")
+    assert d.calls("send_message", "{\"to\":\"scout\",\"text\":\"Go on\"}") == ""
+    let _ = d.writes(proc, "Done")
+    assert is_answer(d.stops(proc, 3), d.asked, ["\"replies\":[{\"text\":\"Done\"}]", "\"unread\":1"])
+    let _ = d.writes(proc, "And this")
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"By the way\"},{\"text\":\"And this\"}]"])
+}
+
+test "front: a message that reads like a command of chord's goes to the agent" {
+    for text in ["/new codex", "/team stop fix"] {
+        let d = desk()
+        let _ = d.calls("open_agent", "{\"agent\":\"codex\",\"prompt\":\"$text\"}")
+        let proc = d.proc()
+        let _ = d.up(proc)
+        assert d.agents.any({ each => each.contains("\"session/prompt\"") && each.contains(text) })
+        assert d.f.guests[0].name == "codex"
+    }
+}
+
+test "front: one that does not start says why, sends nothing, and its place is free" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    assert d.calls("send_message", "{\"to\":\"scout\",\"text\":\"more\"}") == ""
+    let said = d.dies(proc)
+    let why = "scout (codex) did not start: it exited with code 1 before answering initialize. Your prompt was not sent. It takes no messages; open_agent starts another."
+    assert said.lines().len() == 2 && said.lines().all({ line => line.contains(error_of(why)) && line.contains("\"isError\":true") })
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"])
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, [error_of("scout is closed; open_agent starts another")], true)
+    // Nobody waited for this one, so it is there until somebody asks.
+    let _ = d.opens("quiet")
+    let _ = d.takes_back(d.asked)
+    assert d.dies(d.proc()) == ""
+    assert is_answer(d.sessions(), d.asked, ["\"name\":\"quiet\"", "\"state\":\"failed\""])
+    assert is_answer(d.calls("send_message", "{\"to\":\"quiet\",\"text\":\"Hm\"}"), d.asked, ["quiet (codex) did not start: it exited"], true)
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"]) && d.f.roster.has_room()
+}
+
+test "front: one that is not on the mode of the call never gets the prompt, and is closed" {
+    let d = desk()
+    let _ = d.calls("open_agent", "{\"agent\":\"codex\",\"prompt\":\"Look\",\"name\":\"scout\",\"mode\":\"full\"}")
+    let proc = d.proc()
+    assert d.up(proc) == ""
+    let why = "scout (codex) did not start: Could not start in full mode, named in the call: no. Your prompt was not sent. It takes no messages; open_agent starts another."
+    assert is_answer(d.agent(proc, "\"id\":2,\"error\":{\"code\":-1,\"message\":\"no\"}"), 1, [error_of(why)], true)
+    assert d.agents.any({ each => each == "$proc stop" }) && !d.agents.any({ each => each.contains("session/prompt") })
+    assert is_answer(d.calls("open_agent", "{\"agent\":\"codex\",\"prompt\":\"Look\",\"mode\":\"yolo\"}"), d.asked, []) == false
+}
+
+test "front: nothing opens without a runtime, a prompt, a sound name and a place" {
+    let d = desk()
+    for (arguments, why) in [
+        ("{\"agent\":\"nope\",\"prompt\":\"Look\"}", "No agent named nope; chord knows claude, codex"),
+        ("{\"agent\":\"codex\",\"prompt\":\" \"}", "The prompt is empty"),
+        ("{\"agent\":\"codex\",\"prompt\":\"Look\",\"name\":\"a\\\"b\"}", "An agent name must not contain the character \""),
+        ("{\"agent\":\"codex\",\"prompt\":\"Look\",\"cwd\":\"src\"}", "cwd must be an absolute path: src"),
+    ] { assert is_answer(d.calls("open_agent", arguments), d.asked, [error_of(why)], true) }
+    assert d.f.guests.is_empty()
+    for _ in 0..8 { assert d.calls("open_agent", "{\"agent\":\"codex\",\"prompt\":\"Look\"}") == "" }
+    assert d.f.guests[0].name == "codex" && d.f.guests[7].name == "codex 8"
+    assert is_answer(d.opens("ninth"), d.asked, [error_of("This session has 8 agents open; close_agent one first")], true)
+    assert d.calls("close_agent", "{\"to\":\"codex 3\"}").contains("\"closed\":\"codex 3\"") && d.opens("ninth") == ""
+    d.f.bar = .Some("No more")
+    assert is_answer(d.opens("tenth"), d.asked, [error_of("No more")], true) && d.calls("close_agent", "{\"to\":\"ninth\"}").contains("\"closed\":\"ninth\"")
+}
+
+test "front: an agent that goes in a turn leaves what it said, and one that goes in none says why once" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.writes(proc, "half a")
+    let gone = "scout's agent exited: out of memory. It takes no more messages; open_agent starts another."
+    assert is_answer(d.dies(proc, "out of memory"), 1, ["\"state\":\"failed\"", "\"text\":\"half a\",\"error\":", "\"error\":${chord.json.encoded(gone)}"], true)
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"]) && d.f.roster.has_room()
+    let _ = d.opens("mute")
+    let second = d.proc()
+    let _ = d.up(second)
+    assert is_answer(d.dies(second), d.asked, [error_of("mute's agent exited. It takes no more messages; open_agent starts another.")], true)
+    // This one is idle and has a reply that nobody read.
+    let _ = d.opens("idle")
+    let call = d.asked
+    let third = d.proc()
+    let _ = d.up(third)
+    let _ = d.takes_back(call)
+    let _ = d.writes(third, "Here")
+    let _ = d.stops(third, 2)
+    assert d.dies(third, "bye") == ""
+    assert is_answer(d.sessions(), d.asked, ["\"state\":\"failed\",\"unread\":1"])
+    // A message reaches nobody, and takes nothing away.
+    for _ in 0..2 { assert is_answer(d.calls("send_message", "{\"to\":\"idle\",\"text\":\"Hm\"}"), d.asked, [error_of("idle's agent exited: bye. It takes no more messages; open_agent starts another.")], true) }
+    assert is_answer(d.calls("read_reply", "{\"to\":\"idle\"}"), d.asked, ["\"replies\":[{\"text\":\"Here\"}]", "idle's agent exited: bye."], true)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"idle\"}"), d.asked, [error_of("idle is closed; open_agent starts another")], true)
+}
+
+test "front: one that is gone with a reply unread hears nothing of another whose program gives its session the same id" {
+    let d = desk()
+    let _ = d.opens("old")
+    let first = d.proc()
+    let _ = d.up(first)
+    let _ = d.takes_back(1)
+    let _ = d.writes(first, "Old")
+    let _ = d.stops(first, 2)
+    let _ = d.dies(first)
+    let _ = d.opens("new")
+    let call = d.asked
+    let second = d.proc()
+    let _ = d.up(second)
+    let _ = d.writes(second, "New")
+    assert is_answer(d.sessions(), d.asked, ["\"name\":\"old\"", "\"state\":\"failed\",\"unread\":1", "\"name\":\"new\"", "\"state\":\"working\",\"unread\":0"])
+    assert is_answer(d.stops(second, 2), call, ["\"name\":\"new\"", "\"replies\":[{\"text\":\"New\"}]"])
+    assert is_answer(d.calls("read_reply", "{\"to\":\"old\"}"), d.asked, ["\"replies\":[{\"text\":\"Old\"}]"], true)
+}
+
+test "front: what an agent below another asks is that one's, also where the ids of the sessions begin alike" {
+    let d = desk()
+    let _ = d.opens("one")
+    let first = d.proc()
+    let _ = d.up(first, "a")
+    let _ = d.opens("two")
+    let second = d.proc()
+    let _ = d.up(second, "a/b")
+    let _ = d.agent(second, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"a/b\",\"update\":{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"c\",\"state\":{\"state\":\"running\"}}}")
+    let _ = d.agent(second, "\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"c\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run\"},\"options\":[{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}")
+    assert d.f.guests[0].denied.is_empty() && d.f.guests[1].denied.len() == 1
+}
+
+test "front: a start that fails is no end of an agent whose session has the number of its request for an id" {
+    let d = desk()
+    let _ = d.opens("live")
+    let first = d.proc()
+    // The next opening is request 3 to the server.
+    let _ = d.up(first, "3")
+    let _ = d.stops(first, 2)
+    let _ = d.opens("bad")
+    assert d.f.guests[1].opening == 3
+    assert is_answer(d.dies(d.proc()), d.asked, ["bad (codex) did not start"], true)
+    assert is_answer(d.sessions(), d.asked, ["\"name\":\"live\"", "\"state\":\"idle\""])
+    assert d.calls("send_message", "{\"to\":\"live\",\"text\":\"Still?\"}") == ""
+    let _ = d.agent(first, "\"method\":\"session/update\",\"params\":{\"sessionId\":\"3\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"Yes\"}}}")
+    assert is_answer(d.stops(first, 3), d.asked, ["\"replies\":[{\"text\":\"Yes\"}]"])
+}
+
+/// The agent asks for a permission by this title, as request `id`.
+fn Desk.wants(mut d: Desk, proc: u64, id: u64, title: str) -> str {
+    d.agent(proc, "\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t$id\",\"title\":\"$title\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}")
+}
+
+/// An agent with two replies and a refusal each, all unread, whose opening was call 1.
+priv fn with_two_unread() -> (Desk, u64) {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.takes_back(1)
+    let _ = d.wants(proc, 8, "First")
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    let _ = d.calls("send_message", "{\"to\":\"scout\",\"text\":\"More\"}")
+    let _ = d.takes_back(2)
+    let _ = d.wants(proc, 9, "Second")
+    let _ = d.writes(proc, "two")
+    let _ = d.stops(proc, 3)
+    (move d, proc)
+}
+
+test "front: with nothing unread all that was last given is given again, the refusals too" {
+    let (d, _) = with_two_unread()
+    let _ = d.calls("read_reply", "{\"to\":\"scout\"}")
+    for _ in 0..2 {
+        assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, [
+            "\"replies\":[{\"text\":\"one\",\"read\":true},{\"text\":\"two\",\"read\":true}]",
+            "\"refused\":[{\"asked\":\"First\",\"why\":\"this client cannot ask the person\",\"read\":true},{\"asked\":\"Second\",",
+        ])
+    }
+}
+
+test "front: a call taken back once it was answered makes what it gave unread again, and that once" {
+    let (d, proc) = with_two_unread()
+    let whole: Vec<str> = ["\"replies\":[{\"text\":\"one\"},{\"text\":\"two\"}]", "\"refused\":[{\"asked\":\"First\",\"why\":\"this client cannot ask the person\"},{\"asked\":\"Second\","]
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 3, whole.clone())
+    for _ in 0..2 {
+        assert d.takes_back(3) == ""
+        assert is_answer(d.sessions(), d.asked, ["\"unread\":2"])
+    }
+    // It goes ahead of what came since.
+    let _ = d.calls("send_message", "{\"to\":\"scout\",\"text\":\"More\"}")
+    let sent = d.asked
+    let _ = d.takes_back(sent)
+    let _ = d.writes(proc, "three")
+    let _ = d.stops(proc, 4)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"replies\":[{\"text\":\"one\"},{\"text\":\"two\"},{\"text\":\"three\"}]", whole[1].clone()])
+    let last = d.asked
+    // The calls before that one gave something that was given again since.
+    for call in [1u64, 2, 3, sent] { assert d.takes_back(call) == "" }
+    assert is_answer(d.sessions(), d.asked, ["\"unread\":0"])
+    let _ = d.takes_back(last)
+    assert is_answer(d.sessions(), d.asked, ["\"unread\":3"])
+}
+
+test "front: the end of an agent is told again where the client took back the call that told it" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.writes(proc, "half")
+    assert is_answer(d.dies(proc), 1, ["\"text\":\"half\""], true)
+    let _ = d.takes_back(1)
+    assert is_answer(d.sessions(), d.asked, ["\"state\":\"failed\",\"unread\":1"])
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"text\":\"half\"", "scout's agent exited."], true)
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"])
+}
+
+test "front: what a call gave that is taken back late has its old place among the replies and the refusals" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.takes_back(1)
+    let _ = d.calls("send_message", "{\"to\":\"scout\",\"text\":\"More\"}")
+    let _ = d.wants(proc, 8, "First")
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    let _ = d.passes(1_000)
+    let _ = d.wants(proc, 9, "Second")
+    let _ = d.writes(proc, "two")
+    assert is_answer(d.stops(proc, 3), 2, ["\"replies\":[{\"text\":\"two\"}]", "\"unread\":1"])
+    let _ = d.updates(proc, BEGINS_OWN)
+    let _ = d.writes(proc, "three")
+    let _ = d.updates(proc, ENDS_OWN)
+    let _ = d.takes_back(2)
+    let all = d.calls("read_reply", "{\"to\":\"scout\"}")
+    assert is_answer(all, 3, ["\"replies\":[{\"text\":\"one\"},{\"text\":\"two\"},{\"text\":\"three\"}]", "\"refused\":[{\"asked\":\"First\"", "},{\"asked\":\"Second\""])
+}
+
+test "front: a refusal that is unread again stands before those that came later, though it came with no reply" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.wants(proc, 8, "First")
+    assert is_answer(d.passes(50_000), 1, ["\"refused\":[{\"asked\":\"First\""])
+    let _ = d.wants(proc, 9, "Second")
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    let _ = d.takes_back(1)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 2, ["\"refused\":[{\"asked\":\"First\"", "},{\"asked\":\"Second\""])
+}
+
+test "front: of two calls whose answers each gave something either can be taken back" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.calls("send_message", "{\"to\":\"scout\",\"text\":\"More\"}")
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    let _ = d.passes(1_000)
+    let _ = d.writes(proc, "two")
+    let _ = d.stops(proc, 3)
+    let _ = d.takes_back(1)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 3, ["\"replies\":[{\"text\":\"one\"}]"])
+}
+
+test "front: what was given again is unread again by the call that had it last, and by none before" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 2, ["\"read\":true"])
+    let _ = d.takes_back(1)
+    assert is_answer(d.sessions(), 3, ["\"unread\":0"])
+    let _ = d.takes_back(2)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 4, ["\"replies\":[{\"text\":\"one\"}]"])
+}
+
+test "front: a call that heard only why an agent failed keeps what another was given of it" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.calls("read_reply", "{\"to\":\"scout\"}")
+    let _ = d.writes(proc, "half")
+    let said = d.dies(proc)
+    assert said.lines().len() == 2 && said.lines().filter { each => each.contains("\"half\"") }.len() == 1
+    assert is_answer(d.sessions(), 3, ["\"sessions\":[]"])
+    let _ = d.takes_back(1)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), 4, ["\"replies\":[{\"text\":\"half\",\"error\":"], true)
+}
+
+test "front: of the agents that failed those are kept that the client heard of last, whenever they were opened" {
+    let d = desk()
+    let _ = d.opens("first")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.writes(proc, "half")
+    for k in 0..8 {
+        let _ = d.opens("other$k")
+        let other = d.proc()
+        let _ = d.up(other, "o$k")
+        let _ = d.dies(other)
+    }
+    let _ = d.dies(proc)
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"])
+    assert d.f.guests.len() == 8
+    let _ = d.takes_back(1)
+    assert is_answer(d.calls("read_reply", "{\"to\":\"first\"}"), d.asked, ["\"replies\":[{\"text\":\"half\",\"error\":"], true)
+    // The one told of first went for it.
+    let _ = d.takes_back(2)
+    assert is_answer(d.sessions(), d.asked, ["\"sessions\":[]"])
+    let _ = d.takes_back(3)
+    assert is_answer(d.sessions(), d.asked, ["\"name\":\"other1\""])
+}
+
+test "front: a turn that fails leaves its agent open" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    assert is_answer(d.agent(proc, "\"id\":2,\"error\":{\"code\":-1,\"message\":\"no quota\"}"), 1, ["\"state\":\"idle\"", "scout's turn failed: no quota. It is still open; send_message reaches it."], true)
+    assert d.calls("send_message", "{\"to\":\"scout\",\"text\":\"Again\"}") == ""
+    assert is_answer(d.stops(proc, 3), 2, ["scout ended its turn without a reply."])
+}
+
+test "front: who waits for an agent that is closed hears so, and so does whoever asks later" {
+    for is_up in [false, true] {
+        let d = desk()
+        let _ = d.opens("scout")
+        let proc = d.proc()
+        let id = d.f.guests[0].id.clone()
+        if is_up { let _ = d.up(proc) }
+        let said = d.calls("close_agent", "{\"to\":\"$id\"}")
+        assert said.lines().len() == 2 && said.lines()[0].contains(error_of("scout was closed while this call waited")) && said.lines()[1].contains("\"structuredContent\":{\"closed\":\"scout\"}")
+        assert d.agents.any({ each => each == "$proc stop" }) && d.dies(proc) == "" && d.f.server.entries.is_empty()
+        for to in [id.clone(), "scout"] { assert is_answer(d.calls("send_message", "{\"to\":\"$to\",\"text\":\"Hm\"}"), d.asked, [error_of("scout is closed; open_agent starts another")], true) }
+        assert is_answer(d.calls("close_agent", "{\"to\":\"ann\"}"), d.asked, [error_of("No agent ann is open in this session; list_sessions names them")], true)
+    }
+}
+
+test "front: a close says how many replies nobody read" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.takes_back(1)
+    let _ = d.stops(proc, 2)
+    assert is_answer(d.calls("close_agent", "{\"to\":\"scout\"}"), d.asked, ["{\"closed\":\"scout\",\"unread\":1}", "Closed scout. 1 reply of it was not read."])
+}
+
+test "front: two agents whose programs give their sessions one id are told apart" {
+    let d = desk()
+    let _ = d.opens("a")
+    let first = d.proc()
+    let _ = d.opens("b", "claude")
+    let second = d.proc()
+    let _ = d.up(first)
+    let _ = d.up(second)
+    let _ = d.writes(first, "of a")
+    let _ = d.writes(second, "of b")
+    assert is_answer(d.stops(second, 2), 2, ["\"name\":\"b\"", "{\"text\":\"of b\"}"])
+    assert is_answer(d.stops(first, 2), 1, ["\"name\":\"a\"", "{\"text\":\"of a\"}"])
+}
+
+test "front: a request of the agent's is refused and told where the person cannot be asked, one of its own agents' too" {
+    let d = desk()
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.agent(proc, "\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run\\nit\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}")
+    assert d.agents.any({ each => each == "$proc {\"jsonrpc\":\"2.0\",\"id\":9,\"result\":$REFUSED}" })
+    assert is_answer(d.stops(proc, 2), 1, ["\"refused\":[{\"asked\":\"Run", "\"why\":\"this client cannot ask the person\"}]", "Do not get it done another way; tell the person."])
+    // The last reply has them with it, however often it is read.
+    assert is_answer(d.calls("read_reply", "{\"to\":\"scout\"}"), d.asked, ["\"read\":true", "\"refused\":[{\"asked\":\"Run"])
+}
+
+test "front: a runtime that is not read in time is named as unread, and read on" {
+    let d = desk()
+    assert is_answer(d.calls("list_agents", "{}"), d.asked, ["\\\"name\\\": \\\"codex\\\""])
+    assert d.calls("list_agents", "{\"agent\":\"codex\"}") == ""
+    let at = d.f.server.at_lobby() ?? 9
+    let proc = d.f.server.resting[at].procs[0]
+    assert d.passes(49_999) == ""
+    assert is_answer(d.passes(1), d.asked, ["models and modes are still being read; call list_agents with agent"])
+    assert d.up(proc, "x") == "" && d.dies(proc) == ""
+    assert is_answer(d.calls("list_agents", "{\"agent\":\"codex\"}"), d.asked, ["\\\"id\\\": \\\"big\\\""])
+}
+
+test "front: the way out answers every call, and with nobody there it says nothing" {
+    for answers in [true, false] {
+        let d = desk()
+        let _ = d.opens("scout")
+        let proc = d.proc()
+        let _ = d.up(proc)
+        let _ = d.opens("late")
+        d.f.leave(answers, d.now())
+        let said = d.heard()
+        if answers { assert said.lines().len() == 2 && said.contains("scout was closed while this call waited") && said.contains("chord mcp is closing; no agent can start") } else { assert said == "" }
+        assert d.agents.any({ each => each == "$proc stop" })
+        if answers { assert is_answer(d.opens("more"), d.asked, [error_of("chord mcp is closing; no agent can start")], true) }
+    }
+}
+
+test "front: what it starts knows that it is below a chord mcp, and one that is below opens nothing and serves all else" {
+    let d = desk("{}", ["A=b"])
+    let _ = d.opens("scout")
+    assert d.starts.len() == 1 && d.starts[0].env.contains("CHORD_MCP_DEPTH=1") && d.starts[0].env.contains("A=b")
+    for (env, is_below) in [(["CHORD_MCP_DEPTH=1"].to_vec(), false), (["CHORD_MCP_DEPTH="].to_vec(), false), (["CHORD_MCP_DEPTH=0"].to_vec(), false), (["A=b"].to_vec(), true)] {
+        let below = desk("{}", env, is_below)
+        assert is_answer(below.opens("scout"), 1, [error_of("This chord mcp was started by an agent that chord mcp opened, so it opens no agents. Do the work yourself, or tell whoever asked you that it needs another agent.")], true)
+        assert below.starts.is_empty() && is_answer(below.sessions(), 2, ["\"sessions\":[]"])
+        assert is_answer(below.calls("list_agents", "{}"), 3, ["codex"])
+    }
+}

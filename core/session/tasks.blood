@@ -58,7 +58,7 @@ fn Session.hear_task(mut s: Session, id: str, told: OfTask, now: Now, mut out: V
             s.transcript.append(turn, .Warning { message: why.clone() })
             s.up(.Warned { why: why.clone() }, mut out)
         },
-        .Followed { params } => s.up(.Followed { params: params.clone() }, mut out),
+        .Followed { params } => s.up(.Followed { params: params.clone(), task: id.clone() }, mut out),
         .Asks { wait } => s.ask_for_task(id, wait, now, mut out),
         .AsksNoMore { wait } => s.let_go_of(now, mut out) { w => w.task == id && w.ask == wait },
         .Over => s.let_go_of(now, mut out) { w => w.task == id },

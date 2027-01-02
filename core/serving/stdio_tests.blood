@@ -1,0 +1,127 @@
+/// What goes over stdio, line by line, is in stdio.txt, by stdio.cases.
+namespace chord.serving
+
+const FORM: str = r#"{"type":"object","title":"T","properties":{"where":{"type":"string","title":"Where","oneOf":[{"const":"a","title":"Here"},{"const":"b"}]},"n":{"type":"integer","minimum":1}},"required":["where"]}"#
+
+priv fn question(name: str) -> Question {
+    match name {
+        "choice" => .Choice { message: "ann wants to run rm", options: ["Yes", "No", "Yes", "Yes (2)"] },
+        "form" => .Form { message: "Where to?", schema: FORM.clone() },
+        "several" => .Form { message: "Which?", schema: r#"{"type":"object","properties":{"all":{"type":"array","items":{"type":"string","enum":["a","b"]}}}}"# },
+        _ => .Link { message: "Sign in", url: "https://example.com/a", id: "l-1" },
+    }
+}
+
+priv fn shown(told: Told) -> str {
+    match told {
+        .Say { line } => "< ${line.trim().replace("\"version\":\"${chord.VERSION}\"", "\"version\":\"<version>\"")}",
+        .Called { ask, call } => "  call $ask ${call.tool().wire()}",
+        .Withdrawn { ask } => "  withdrawn $ask",
+        .Filled { question, filled } => "  question $question ${match filled { .Chosen { at } => "chose $at", .Accepted { content } => if content.is_empty() { "accepted" } else { "accepted $content" }, .Refused { why } => "refused: $why" }}",
+    }
+}
+
+/// `> ` is a line of the client's; `+ ` is chord's: an answer to a call, a progress, a question or its end.
+test "stdio: each message of a client's is answered as it was" {
+    let s = Stdio.new()
+    let out = ""
+    let cases = provide { std.sys.SystemFs } { std.sys.Fs.read_text("core/serving/stdio.cases")? }
+    for line in cases.lines() {
+        out.push("$line\n")
+        if line.starts_with("case ") { s = Stdio.new() }
+        if line.starts_with("> ") { for told in s.hear(line[2..].clone()) { out.push("${shown(told)}\n") } }
+        if !line.starts_with("+ ") { continue }
+        let words = line[2..].clone().split(" ")
+        let said: Option<str> = match words[0] {
+            "serve" => s.served(std.num.parse_u64(words[1])?, .Closed { name: "ann" }),
+            "progress" => s.goes_on(std.num.parse_u64(words[1])?, "ann works"),
+            "ask" => if s.ask(question(words[1])) is .Some((_, asks)) { .Some(asks) } else { .None },
+            "unask" => s.unask(std.num.parse_u64(words[1])?, "The agent took it back"),
+            _ => .Some(link_done(words[1])),
+        }
+        out.push(if said is .Some(its) { "< $its" } else { "  nothing\n" })
+    }
+    provide { std.sys.SystemFs } {
+        if out != std.sys.Fs.read_text("core/serving/stdio.txt")? {
+            std.sys.Fs.make_dir_all("build/cases/core/serving")?
+            std.sys.write_text("build/cases/core/serving/stdio.txt", out)?
+            assert "see build/cases/core/serving/stdio.txt" == ""
+        }
+    }
+}
+
+const OTHER: str = "refused: the client's answer was none of the choices"
+
+test "stdio: of a question only an accept with an option that was offered is a yes" {
+    for (answer, want) in [
+        (r#""result":{"action":"accept","content":{"answer":"Yes"}}"#, "chose 0"),
+        (r#""result":{"action":"accept","content":{"answer":"Yes (3)"}}"#, "chose 2"),
+        (r#""result":{"action":"accept","content":{"answer":"Yes (2)"}}"#, "chose 3"),
+        (r#""result":{"action":"accept","content":{"answer":"yes"}}"#, OTHER),
+        (r#""result":{"action":"accept","content":{"answer":""}}"#, OTHER),
+        (r#""result":{"action":"accept","content":{"answer":true}}"#, OTHER),
+        (r#""result":{"action":"accept","content":{}}"#, OTHER),
+        (r#""result":{"action":"accept","content":["Yes"]}"#, OTHER),
+        (r#""result":{"action":"accept"}"#, OTHER),
+        (r#""result":{"action":"Accept","content":{"answer":"Yes"}}"#, OTHER),
+        (r#""result":{"action":"decline","content":{"answer":"Yes"}}"#, "refused: the person declined"),
+        (r#""result":{"action":"cancel"}"#, "refused: the person closed the question"),
+        (r#""result":{"action":"accept","content":{"answer":"No","answer":"Yes"}}"#, OTHER),
+        (r#""result":{"action":"accept","content":{"answer":"Yes","answer":"No"}}"#, OTHER),
+        (r#""result":{"action":"accept","content":{"answer":"No","\u0061nswer":"Yes"}}"#, OTHER),
+        (r#""result":{"action":"accept","content":{"answer":"No"},"content":{"answer":"Yes"}}"#, OTHER),
+        (r#""result":{"action":"decline","action":"accept","content":{"answer":"Yes"}}"#, OTHER),
+        (r#""result":{"action":"accept","\u0061ction":"decline","content":{"answer":"Yes"}}"#, OTHER),
+        (r#""result":{"action":"cancel"},"result":{"action":"accept","content":{"answer":"Yes"}}"#, OTHER),
+        (r#""result":{"answer":"Yes"}"#, OTHER),
+        (r#""result":null"#, OTHER),
+        (r#""error":{"code":-1,"message":"no dialog"}"#, "refused: the client could not ask: no dialog"),
+        (r#""result":{"action":"accept","content":{"answer":"Yes"}},"error":{"code":-1,"message":"no"}"#, OTHER),
+    ] {
+        let s = Stdio.new()
+        let _ = s.hear(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}"#)
+        assert s.ask(question("choice")).is_some()
+        // One of another number, or of a text, answers nothing.
+        assert s.hear("{\"jsonrpc\":\"2.0\",\"id\":2,$answer}").is_empty() && s.hear("{\"jsonrpc\":\"2.0\",\"id\":\"1\",$answer}").is_empty()
+        assert s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,$answer}").map { each => shown(each) } == ["  question 1 $want"]
+        // It is answered once.
+        assert s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,$answer}").is_empty() && s.unask(1, "").is_none()
+    }
+}
+
+test "stdio: an answer with two ids is one to neither question, and both are still asked" {
+    let yes = r#""result":{"action":"accept","content":{"answer":"Yes"}}"#
+    for ids in ["\"id\":1,\"id\":2", "\"id\":2,\"id\":1", "\"id\":1,\"\\u0069d\":2", "\"id\":1,\"id\":1"] {
+        let s = Stdio.new()
+        let _ = s.hear(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}"#)
+        assert s.ask(question("choice")).is_some() && s.ask(question("choice")).is_some()
+        assert s.hear("{\"jsonrpc\":\"2.0\",$ids,$yes}").is_empty()
+        assert s.unask(1, "").is_some() && s.unask(2, "").is_some()
+    }
+}
+
+test "stdio: an answer nested deeper than calls can go is a refusal, and one within the bound is read" {
+    for (depth, want) in [(1u64, "chose 0"), (61u64, "chose 0"), (62u64, OTHER), (200_000u64, OTHER)] {
+        for (opens, inner, closes) in [("[", "", "]"), ("{\"a\":", "{}", "}")] {
+            // The empty object is a level too.
+            let n = if inner.is_empty() { depth } else { depth - 1 }
+            for kind in ["choice", "form"] {
+                let s = Stdio.new()
+                let _ = s.hear(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}"#)
+                assert s.ask(question(kind)).is_some()
+                let content = "{\"answer\":\"Yes\",\"more\":${opens.repeat(n)}$inner${closes.repeat(n)}}"
+                let told = s.hear("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"action\":\"accept\",\"content\":$content}}").map { each => shown(each) }
+                if kind == "form" && want != OTHER { assert told == ["  question 1 accepted $content"] } else { assert told == ["  question 1 $want"] }
+            }
+        }
+    }
+}
+
+test "stdio: an answer is to the question whose number it has to the letter, and one that is only close to it is to none" {
+    let yes = r#""result":{"action":"accept","content":{"answer":"Yes"}}"#
+    let s = Stdio.new()
+    let _ = s.hear(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}"#)
+    assert s.ask(question("choice")).is_some() && s.unask(1, "").is_some() && s.ask(question("choice")).is_some()
+    for id in ["1", "2.0000000000000001", "1.9999999999999999", "2.0", "2e0", "20e-1", "-2", "\"2\"", "[2]", "{\"id\":2}", "null", "true"] { assert s.hear("{\"jsonrpc\":\"2.0\",\"id\":$id,$yes}").is_empty() }
+    assert s.hear("{\"jsonrpc\":\"2.0\",\"id\": 2 ,$yes}").map { each => shown(each) } == ["  question 2 chose 0"]
+}

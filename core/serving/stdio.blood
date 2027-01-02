@@ -1,0 +1,309 @@
+/// MCP as the client of `chord mcp` speaks it, over stdin and stdout, without them: a line of the client's in, what it means out, and the lines for it.
+/// What a request in a session means is read where the HTTP server reads it. There is one session, whose caller is `Outside`.
+///
+/// Nothing that a client does not say in full is a yes: `Filled` has one only for the very request it answers.
+namespace chord.serving
+
+/// The protocols in which chord may ask the person through the client. Older ones have no such request.
+priv const ASKS_ALL: str = "2025-11-25"
+priv const ASKS_FORMS: str = "2025-06-18"
+
+/// What the client has the person answer.
+@derive(Copy, Eq, Show)
+pub struct Asks { pub forms: bool = false, pub links: bool = false }
+
+/// What the person is asked through the client.
+pub enum Question {
+    /// One of these, as the person reads them.
+    Choice { message: str, options: Vec<str> }
+    /// A form an agent wrote, with its schema as JSON.
+    Form { message: str, schema: str }
+    Link { message: str, url: str, id: str }
+}
+
+/// What came back to a question. All but an answer that is whole is `Refused`, with how it came to that.
+@derive(Eq, Show)
+pub enum Filled {
+    /// The place of an option that was offered.
+    Chosen { at: u64 }
+    /// What the form was filled in with, as JSON; "" for a link, which was opened.
+    Accepted { content: str }
+    Refused { why: str }
+}
+
+/// Why it is `Refused` where the person said no to the whole of it.
+pub const DECLINED: str = "the person declined"
+
+/// What a line meant.
+@derive(Eq, Show)
+pub enum Told {
+    /// This goes back at once.
+    Say { line: str }
+    /// A call that waits for `served`, by our own number, which no other has.
+    Called { ask: u64, call: Call }
+    /// Its client wants no answer to it any more: it gets none, or takes no notice of the one it had by then.
+    Withdrawn { ask: u64 }
+    Filled { question: u64, filled: Filled }
+}
+
+priv struct Awaited { ask: u64, id: str, token: Option<str>, steps: u64 = 0 }
+
+/// A question that is out, with the choices it may be answered by; none for a form or a link.
+priv struct Open { question: u64, options: Option<Vec<str>>, is_link: bool }
+
+pub struct Stdio { priv met: Option<Met> = .None, priv asks: Asks = Asks {}, priv calls: Vec<Awaited> = [], priv over: Vec<(str, u64)> = [], priv open: Vec<Open> = [], priv asked: u64 = 0, priv questions: u64 = 0 }
+
+pub fn Stdio.new() -> Stdio { Stdio {} }
+
+/// What the client can have the person answer, as it said when it began.
+pub fn Stdio.asks(s: Stdio) -> Asks { s.asks }
+
+/// A line of the client's, without the blanks around it and not empty.
+pub fn Stdio.hear(mut s: Stdio, line: str) -> Vec<Told> {
+    if chord.json.fault(line) is .Some(why) { return back(rejected(.None, UNREADABLE, "Parse error", why)) }
+    let doc = chord.json.read(line) catch { std.json.Bad { .. } => return back(rejected(.None, UNREADABLE, "Parse error", "Unexpected character")) }
+    let root = doc.root()
+    if root.is_array() { return back(rejected(.None, INVALID_REQUEST, "Invalid Request: Batch JSON-RPC payloads are not supported", "")) }
+    if !root.is_object() { return back(rejected(.None, INVALID_REQUEST, "Invalid Request: a line must contain a JSON-RPC message object", "")) }
+    // Before its soundness is looked at: an answer that is not sound is one too, and no yes.
+    if root.get("method").is_none() && (root.get("result").is_some() || root.get("error").is_some()) {
+        // One with two ids may be of either question, so it is of none.
+        if root.get("id") is .Some(its) { if times(root, "id") == 1 { if s.filled(chord.json.written(its), root) is .Some(told) { return [told] } } }
+        // To nothing that is asked any more.
+        return []
+    }
+    let id = id_in(root, "id")
+    let is_request = id.is_some()
+    let method = if root.get("method") is .Some(name) { name.as_str() ?? "" } else { "" }
+    // Also what has no sound params: a client that tries a newer protocol first goes on to this one by that answer.
+    if is_request && (method == "server/discover" || s.met.is_none() && !(method is "initialize" | "ping" | "")) { return back(failure(id ?? "", NO_METHOD, "Method not found: $method")) }
+    if fault_of(root) is .Some(why) { return back(rejected(id, if is_request { INVALID_PARAMS } else { INVALID_REQUEST }, if is_request { "Invalid params" } else { "Invalid Request" }, why)) }
+    let .Some(its) = id else { return s.noted(method, root) }
+    let .Some(met) = s.met.clone() else {
+        if method == "ping" { return back(result(its, "{}")) }
+        if !is_hello(.Some(root)) { return back(failure(its, INVALID_PARAMS, "Invalid params")) }
+        return s.begin(its, root)
+    }
+    match met.asked(its, method, root.get("params")) {
+        .Said { answer } => back(answer),
+        .Called { id: of, call, .. } => {
+            if answer_unasked(met.role, call) is .Some(value) { return back(value.answer_outside(of)) }
+            s.asked += 1
+            s.calls.push(Awaited { ask: s.asked, id: of.clone(), token: token_of(root) })
+            [.Called { ask: s.asked, call: call.clone() }]
+        },
+        // `asked` says nothing else.
+        _ => [],
+    }
+}
+
+/// The line that answers a call; none where its client took it back, and then the answer reached nobody.
+pub fn Stdio.served(mut s: Stdio, ask: u64, value: Value) -> Option<str> {
+    for i in 0..s.calls.len() {
+        if s.calls[i].ask != ask { continue }
+        let its = s.calls.remove(i) catch { NotFound { .. } => return .None }
+        s.over.push((its.id.clone(), ask))
+        return .Some(line_of(value.answer_outside(its.id)))
+    }
+    .None
+}
+
+/// Forgets the answered calls but for these: that one of them is taken back is told still, once.
+pub fn Stdio.keeps(mut s: Stdio, asks: Vec<u64>) { s.over.retain { each => asks.contains(each.1) } }
+
+/// A line that says a call still goes on, for a client that asked to hear so. `words` are for the person.
+pub fn Stdio.goes_on(mut s: Stdio, ask: u64, words: str) -> Option<str> {
+    for each in mut s.calls {
+        if each.ask != ask { continue }
+        let token = each.token.clone()?
+        // Each has to be more than the last, and nobody knows of how many.
+        each.steps += 1
+        return .Some(notice("notifications/progress", "{\"progressToken\":$token,\"progress\":${each.steps},\"message\":${text(words)}}"))
+    }
+    .None
+}
+
+/// Asks the person: the question's number, and the line that asks. None where the client cannot ask this.
+pub fn Stdio.ask(mut s: Stdio, question: Question) -> Option<(u64, str)> {
+    let version = if s.met is .Some(met) { met.version.clone() } else { return .None }
+    if !(if question is .Link { .. } { s.asks.links } else { s.asks.forms }) { return .None }
+    let is_old = version == ASKS_FORMS
+    // The older protocol has no word for the mode, as it has one only.
+    let mode = if is_old { "" } else { "\"mode\":\"form\"," }
+    let options: Option<Vec<str>> = .None
+    let params = match question {
+        .Choice { message, options: names } => {
+            let choices = apart(names)
+            options = .Some(choices.clone())
+            "{$mode\"message\":${text(message)},\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"$ANSWER\":{\"type\":\"string\",\"title\":\"Your answer\",\"enum\":[${std.text.join([text(each) for each in choices], ",")}]}},\"required\":[\"$ANSWER\"]}}"
+        },
+        .Form { message, schema } => "{$mode\"message\":${text(message)},\"requestedSchema\":${if is_old { older_schema(schema)? } else { schema.clone() }}}",
+        .Link { message, url, id } => "{\"mode\":\"url\",\"message\":${text(message)},\"url\":${text(url)},\"elicitationId\":${text(id)}}",
+    }
+    s.questions += 1
+    s.open.push(Open { question: s.questions, options: move options, is_link: question is .Link { .. } })
+    .Some((s.questions, "{\"jsonrpc\":\"2.0\",\"id\":${s.questions},\"method\":\"elicitation/create\",\"params\":$params}\n"))
+}
+
+/// Takes a question back: an answer to it means nothing any more. None where it is answered.
+pub fn Stdio.unask(mut s: Stdio, question: u64, why: str) -> Option<str> {
+    if !s.open.any({ each => each.question == question }) { return .None }
+    s.open.retain { each => each.question != question }
+    .Some(notice("notifications/cancelled", "{\"requestId\":$question,\"reason\":${text(why)}}"))
+}
+
+/// Says that what a link was for is done, by the id it was asked with.
+pub fn link_done(id: str) -> str { notice("notifications/elicitation/complete", "{\"elicitationId\":${text(id)}}") }
+
+priv fn Stdio.begin(mut s: Stdio, id: str, root: std.json.DocNode) -> Vec<Told> {
+    let version = version_for(root)
+    if root.get("params") is .Some(params) { if params.get("capabilities") is .Some(can) { s.asks = asks_of(can, version) } }
+    s.met = .Some(Met { id: "", role: .Outside, version: version.clone(), is_ready: false })
+    back(welcome("", id, version))
+}
+
+priv fn asks_of(can: std.json.DocNode, version: str) -> Asks {
+    let .Some(its) = can.get("elicitation") else { return Asks {} }
+    if !its.is_object() { return Asks {} }
+    if version == ASKS_FORMS { return Asks { forms: true } }
+    if version != ASKS_ALL { return Asks {} }
+    // One that names no kind has forms.
+    let links = is_there(its, "url")
+    Asks { forms: is_there(its, "form") || !links && its.get("form").is_none(), links }
+}
+
+priv fn is_there(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(its) { its.is_object() } else { false } }
+
+/// What came without an id.
+priv fn Stdio.noted(mut s: Stdio, method: str, root: std.json.DocNode) -> Vec<Told> {
+    if method == "notifications/initialized" { if s.met is .Some(met) { s.met = .Some(Met { is_ready: true, ..met.clone() }) } }
+    if method != "notifications/cancelled" { return [] }
+    let .Some(params) = root.get("params") else { return [] }
+    let .Some(id) = id_in(params, "requestId") else { return [] }
+    let out: Vec<Told> = [.Withdrawn { ask: each.ask } for each in s.calls if each.id == id]
+    s.calls.retain { each => each.id != id }
+    if !out.is_empty() { return out }
+    // The client's word and our answer may have crossed.
+    for (of, ask) in s.over { if of == id { out.push(.Withdrawn { ask }) } }
+    s.over.retain { each => each.0 != id }
+    out
+}
+
+/// What an answer says to the question of this id, as the client wrote it; none where none is out. It has to be written as chord wrote it:
+/// read as a number, one that is close to a question's is rounded to it.
+priv fn Stdio.filled(mut s: Stdio, id: str, root: std.json.DocNode) -> Option<Told> {
+    for i in 0..s.open.len() {
+        if "${s.open[i].question}" != id { continue }
+        let its = s.open.remove(i) catch { NotFound { .. } => return .None }
+        return .Some(.Filled { question: its.question, filled: its.read(root) })
+    }
+    .None
+}
+
+priv fn Open.read(o: Open, root: std.json.DocNode) -> Filled {
+    let other = Filled.Refused { why: "the client's answer was none of the choices" }
+    if fault_of(root).is_some() || is_ambiguous(root, NESTED) { return other }
+    if root.get("error") is .Some(its) { return .Refused { why: "the client could not ask: ${if its.get("message") is .Some(words) { words.as_str() ?? "no reason" } else { "no reason" }}" } }
+    let .Some(its) = root.get("result") else { return other }
+    let action = if its.get("action") is .Some(word) { word.as_str() ?? "" } else { "" }
+    if action == "decline" { return .Refused { why: DECLINED } }
+    if action == "cancel" { return .Refused { why: "the person closed the question" } }
+    if action != "accept" { return other }
+    if o.is_link { return .Accepted { content: "" } }
+    let .Some(content) = its.get("content") else { return other }
+    if !content.is_object() { return other }
+    let .Some(offered) = o.options else { return .Accepted { content: chord.json.whole(content) } }
+    let .Some(word) = content.get(ANSWER) else { return other }
+    let .Some(name) = word.as_str() else { return other }
+    for i in 0..offered.len() { if offered[i] == name { return .Chosen { at: i } } }
+    other
+}
+
+/// How often a key stands in an object, however it is written.
+priv fn times(n: std.json.DocNode, key: str) -> u64 {
+    let out: u64 = 0
+    let it = n.fields()
+    while it.next(n) is .Some(field) { if field.key_str() == key { out += 1 } }
+    out
+}
+
+/// How deep an answer may nest. One to a question is flat; a client could nest deeper than calls can go.
+priv const NESTED: u64 = 64
+
+/// Whether an object in it has a key twice: then two readers may take it for two answers. So may what is too deep to look through.
+priv fn is_ambiguous(n: std.json.DocNode, levels: u64) -> bool {
+    if !n.is_array() && !n.is_object() { return false }
+    if levels == 0 { return true }
+    if n.is_array() {
+        let it = n.elems()
+        while it.next(n) is .Some(each) { if is_ambiguous(each, levels - 1) { return true } }
+        return false
+    }
+    let seen: Set<str> = Set.new()
+    let it = n.fields()
+    while it.next(n) is .Some(field) { if !seen.insert(field.key_str()) || is_ambiguous(field.value, levels - 1) { return true } }
+    false
+}
+
+/// The one field of a choice.
+priv const ANSWER: str = "answer"
+
+/// The names, each other than all before it: a second `No` is `No (2)`.
+priv fn apart(names: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for each in names {
+        let name = each.clone()
+        let n: u64 = 2
+        while out.contains(name) || name != each && names.contains(name) {
+            name = "$each ($n)"
+            n += 1
+        }
+        out.push(name)
+    }
+    out
+}
+
+priv fn older_options(ids: Vec<str>, names: Vec<str>) -> str { "\"enum\":[${std.text.join([text(each) for each in ids], ",")}],\"enumNames\":[${std.text.join([text(each) for each in names], ",")}]" }
+
+/// A form's schema as 2025-06-18 has it, which titles options otherwise; none for one that lets several be chosen, as it has no such field.
+priv fn older_schema(schema: str) -> Option<str> {
+    let doc = (try chord.json.read(schema)).ok()?
+    let root = doc.root()
+    let fields = chord.json.Members.of(root.get("properties")?)
+    let out: Vec<(str, str)> = []
+    for i in 0..fields.keys.len() {
+        let field = fields.value(i)
+        if is_text(field.get("type"), "array") { return .None }
+        let .Some(list) = field.get("oneOf") else {
+            out.push((fields.keys[i].clone(), chord.json.whole(field)))
+            continue
+        }
+        let (ids, names): (Vec<str>, Vec<str>) = ([], [])
+        let it = list.elems()
+        while it.next(list) is .Some(each) {
+            let id = each.get("const")?.as_str()?
+            names.push(if each.get("title") is .Some(title) { title.as_str() ?? id.clone() } else { id.clone() })
+            ids.push(id)
+        }
+        let members = chord.json.Members.of(field)
+        let kept: Vec<str> = []
+        for k in 0..members.keys.len() { if members.keys[k] != "oneOf" { kept.push("${text(members.keys[k])}:${chord.json.whole(members.value(k))}") } }
+        kept.push(older_options(ids, names))
+        out.push((fields.keys[i].clone(), "{${std.text.join(kept, ",")}}"))
+    }
+    .Some(chord.json.with_members(.Some(root), [("properties", chord.json.with_members(.None, out))]))
+}
+
+/// The token a request wants to hear of its progress by, as JSON.
+priv fn token_of(root: std.json.DocNode) -> Option<str> { id_in(root.get("params")?.get("_meta")?, "progressToken") }
+
+priv fn back(answer: Answer) -> Vec<Told> { [.Say { line: line_of(answer) }] }
+
+priv fn result(id: str, result: str) -> Answer { event("", id, "\"result\":$result") }
+
+priv fn failure(id: str, code: i64, message: str) -> Answer { event("", id, "\"error\":{\"code\":$code,\"message\":${text(message)}}") }
+
+priv fn notice(method: str, params: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"$method\",\"params\":$params}\n" }
+
+/// The message of an answer as a line of its own: over HTTP it may stand in an event.
+priv fn line_of(answer: Answer) -> str { "${if answer.kind == .Events { answer.body[EVENT.len()..answer.body.len() - 2] } else { answer.body[0..] }}\n" }

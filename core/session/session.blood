@@ -104,6 +104,15 @@ pub struct Session {
     started: u64 = 0
     /// Those of chord's that the client's options stand for, once the first is to be asked for.
     overridden: Option<Vec<Part>> = .None
+    /// The model and the mode that the agent last said or agreed it is on, where one has to be confirmed. None while it is asked to go to another.
+    on_model: Option<str> = .None
+    on_mode: Option<str> = .None
+    /// The id of the option that each is set by, where it is set by one. Another of its category says nothing for it.
+    model_by: Option<str> = .None
+    mode_by: Option<str> = .None
+    /// Whether a prompt was sent, and why the first one was not: the agent was on another by then.
+    has_prompted: bool = false
+    pub strayed: Option<str> = .None
     refusals: u64 = 0
     /// Whether the agent makes a new session of one that it has.
     forks: bool = false
@@ -452,6 +461,10 @@ priv fn Session.open(mut s: Session, mut out: Vec<Act>) {
     s.put = .None
     s.started = 0
     s.overridden = .None
+    s.on_model = .None
+    s.on_mode = .None
+    s.model_by = .None
+    s.mode_by = .None
     s.has_id = false
     s.keeper = Keeper {}
     s.spent = Spent {}
@@ -538,17 +551,26 @@ fn is_truthy(value: std.json.DocNode) -> bool {
     }
 }
 
-/// The answer first, then what came before it: that is the newer word.
+/// The answer first, then what came before it, as the Dart app has it. Where the agent's own word is needed, what it said last counts.
 priv fn Session.created(mut s: Session, result: std.json.DocNode, now: Now, mut out: Vec<Act>) {
     if s.spec.resume.is_some() { return s.reopened(result, now, mut out) }
     let .Some(id) = text_of(result, "sessionId") else { return s.unopened(StartFault { why: odd_answer(s.step_open, .Some(result)), is_gone: false }, mut out) }
     s.id = move id
     s.has_id = true
-    s.offer = Offer.of(.Some(result))
+    let its = Offer.of(.Some(result))
+    let is_judged = s.is_judged()
+    if !is_judged {
+        s.hear_offer(its)
+        s.offer = its.clone()
+    }
     for i in 0..s.early.len() {
         if s.early[i].session != s.id { continue }
         let doc = read(s.early[i].update)
         s.take_facts(doc.root())
+    }
+    if is_judged {
+        s.offer.take_answer(result)
+        s.hear_offer(its)
     }
     s.read_offer()
     s.go_on(now, mut out)
@@ -871,7 +893,7 @@ priv fn Session.take(mut s: Session, heard: chord.acp.Heard, root: std.json.DocN
 }
 
 /// That a link has been followed goes to the client at any time.
-fn Session.followed(s: Session, root: std.json.DocNode, mut out: Vec<Act>) { if root.get("params") is .Some(params) { if params.is_object() { s.up(.Followed { params: chord.json.written(params) }, mut out) } } }
+fn Session.followed(s: Session, root: std.json.DocNode, mut out: Vec<Act>) { if root.get("params") is .Some(params) { if params.is_object() { s.up(.Followed { params: chord.json.written(params), task: "" }, mut out) } } }
 
 priv fn Session.told(mut s: Session, method: str, root: std.json.DocNode, now: Now, mut out: Vec<Act>) {
     if method == "elicitation/complete" { s.followed(root, mut out) }

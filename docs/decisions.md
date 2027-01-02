@@ -7820,3 +7820,76 @@ renames. Its 231 notes by method name alone were not applied.
 
 Of the three issues CHD-844 names, #363 is fixed. #388 and #459 are open.
 No copy in the code says that it was made for #363, so none was removed.
+
+## CHD-876, ship: `chord mcp` reads MCP with chord's own code
+
+Blood has an MCP package since CHD-674: `pkg/mcp`, on `pkg/jsonrpc`. We
+read its source at v0.0.29 and did not build it. `chord mcp` shares
+`core/serving` with chord's HTTP server instead, for four reasons.
+
+- The package has elicitation for the 2026-07-28 protocol alone. In
+  2025-06-18 and 2025-11-25 it cannot send `elicitation/create`, and the
+  client's answer has no event.
+- It leaves the check of a tool's arguments to its caller. Ours is there.
+- It answers `server/discover` as a server of 2026-07-28. We refuse it with
+  -32601, so that a client goes on to `initialize`.
+- It reads JSON-RPC by `pkg/jsonrpc`, which Q483 (CHD-674) decided against.
+
+With it chord would have two servers' worth of MCP code.
+
+## CHD-876, ship: when a mode or a model named to `chord mcp` holds
+
+An outside client may name the mode an agent works under. Its first prompt
+goes out only if the agent is known to be in it. The same goes for a model.
+
+- A success of `session/set_mode` or `session/set_model` confirms. ACP gives
+  them no other answer, so asking for more would refuse sound agents.
+- `session/set_config_option` answers with the options and their values. It
+  confirms only if the value asked for is among them, or if an update names
+  it after the request went out. What chord fills in for an agent that leaves
+  the options out is no confirmation. Only the option that was asked for
+  counts, by its id. Another of the same category confirms nothing.
+- The agent's last word counts, in the order it came. An update that came
+  before the answer to `session/new` is older than that answer. Another mode
+  or model told after the success and before the first prompt goes out is a
+  refusal, as is none at all.
+
+Nothing changes for `chord acp`, for the window or for an agent's own tools.
+There a mode that is not confirmed is still taken as set.
+
+## CHD-876, ship: when a reply of `chord mcp` counts as read
+
+A call may be taken back just as its answer goes out. The client then drops
+an answer that held a reply, and the model never sees it.
+
+- An answer that is handed over makes its replies and refusals read. If the
+  client takes that call back later, they are unread again, once.
+- With nothing unread `read_reply` gives again all that was last given for
+  that agent, each with `"read":true`. An answer that got lost without a word
+  from the client is found that way.
+- So no session id is given twice in the life of a `chord mcp`, and an agent
+  that failed is kept for a while after its end was told. A late word of the
+  client must not reach another agent.
+
+## CHD-876, ship: who decides what in `chord mcp`
+
+- **Permissions are the person's**, by the owner's word of 1 January 2027.
+  Where a call names no mode, the settings for that agent hold, as in the
+  window. There is no read-only default and no cap. chord cannot tell
+  whether the person asked for the mode a caller names. Before the agent
+  starts, only the client's own prompt for the call can show it to them.
+- **A request beyond the mode** goes to the person by elicitation, or is
+  refused and told. It waits for a call to that agent: the 2025 versions of
+  MCP neither forbid nor promise one outside a call, and we found no word
+  that Claude Code or Codex shows it there.
+- **A call waits 50 s.** Codex documents a limit of 60 s for a tool, the
+  shortest we found. The time stands still while the person is asked.
+- **A cancel ends the wait alone.** Clients cancel also where they only lose
+  patience, and the turn has cost money by then. `close_agent` stops it.
+- **The name `chord-mcp`** is advised for the client's own configuration.
+  codex-acp 2.16.1 leaves out a server it is given under a name that Codex's
+  configuration has. chord gives its own as `chord`, and as `chord-2` only
+  where a server it hands over itself has that name.
+- **The guard looks at the parents too**, as Codex starts an MCP server with
+  a few variables of its environment. Only `open_agent` is refused below
+  another `chord mcp`, so that the agent is told why.

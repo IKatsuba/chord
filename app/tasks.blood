@@ -91,7 +91,7 @@ fn App.hear_task(mut a: App, i: u64, said: Vec<chord.session.News>, now: chord.s
             },
             .NotStarted { why } => if !a.tasks[k].is_sent { a.tell_owner(k, .NotOn { why: "${a.tasks[k].name}: Could not $why" }, now) },
             .Up { up: .Warned { why } } => a.tell_owner(k, .Warned { why: "${a.tasks[k].name}: $why" }, now),
-            .Up { up: .Followed { params } } => a.tell_owner(k, .Followed { params: params.clone() }, now),
+            .Up { up: .Followed { params, .. } } => a.tell_owner(k, .Followed { params: params.clone() }, now),
             .Asked { wait } => for its_own in a.sessions[i].waits.clone() {
                 // Its own session is not one of its subagents. A plan stays with it, neither shown nor answered, and the task runs until it is stopped: a
                 // fault of the Dart app, copied (CHD-807).

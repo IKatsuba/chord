@@ -109,6 +109,8 @@ priv fn answered(call: Call, role: Role) -> Option<Value> {
         .SpawnTask { job } => .Started { id: "task-1", name: job.name.clone() ?? "job", runtime: job.agent.clone(), model: job.model.clone(), effort: job.effort.clone(), note: .None },
         .OpenAgent { job } => .Started { id: "a1b2c3d4", name: job.name.clone() ?? job.agent.clone(), runtime: job.agent.clone(), model: job.model.clone(), effort: job.effort.clone(), note: .None },
         .SendMessage { to, .. } => .Delivered { is_queued: to.is_some(), to: to.clone() },
+        // No role that comes over HTTP has it.
+        .ReadReply { .. } => return .None,
         .CloseAgent { to } => if to == "ended" { .Ended { name: to.clone() } } else { .Closed { name: to.clone() } },
         .ClearAgent { to } => .Cleared { name: to.clone(), id: "a1b2c3d4", dropped: if to == "dropped" { .Some("1 queued message from main was not delivered.") } else { .None } },
         .Monitor { asked } => .Watching { id: "m1", description: asked.description.clone(), timeout_ms: asked.timeout() },

@@ -388,15 +388,35 @@ priv fn acp(caller: Caller, words: Vec<str>) -> Outcome needs { std.sys.Fs, std.
     for problem in loaded.problems { said.push(.Err { text: "${problem.line()}\n" }) }
     let named: Option<str> = if read.rest.is_empty() { .None } else { .Some(read.rest[0].clone()) }
     let startup = chord.settings.resolve(flags_of(read.outer, named), loaded, DEFAULT_AGENT)
-    let ended = if startup.refused is .Some(refusal) { failed(chord.settings.refusal_line(startup.agent, refusal, place)) } else if startup.command.is_none() && known_agent(startup.agent).is_none() { misused_acp(unknown_agent(startup.agent)) } else { caller.serving(read.outer, startup, loaded, place) }
+    let ended = if startup.refused is .Some(refusal) { failed(chord.settings.refusal_line(startup.agent, refusal, place)) } else if startup.command.is_none() && known_agent(startup.agent).is_none() { misused_acp(unknown_agent(startup.agent)) } else { caller.serving(read.outer, startup.agent, startup.command, loaded, place, false) }
     ended.after(move said)
 }
 
+/// `chord mcp`: as `acp`, but its client names the agent, the model and the mode with each call.
+priv fn mcp(caller: Caller, words: Vec<str>) -> Outcome needs { std.sys.Fs, std.os.Libc } {
+    let options = mcp_options(caller.is_fake)
+    let noticed = notice(options, words)
+    if noticed.twice is .Some(typed) { return misused_acp(twice(typed)) }
+    let reading = try read(options, .None, words)
+    let read = match move reading {
+        .Ok(r) => r,
+        .Err(wrong) => return misused_acp(told(wrong, words)),
+    }
+    if noticed.alone is .Some(name) {
+        for o in options { if o.name != "help" && read.outer.has(o.name) { return misused_acp(not_alone(name)) } }
+    }
+    if !read.rest.is_empty() { return misused_acp("Too many arguments: ${std.text.join(read.rest, " ")}") }
+    if read.outer.has("help") { return printed(mcp_help()) }
+    let place = chord.settings.Place { cwd: caller.cwd.clone(), home: caller.home.clone(), current: caller.cwd.clone() }
+    let loaded = chord.host.load_settings(chord.settings.config_home(caller.xdg, caller.home), place)
+    caller.serving(read.outer, "", .None, loaded, place, true).after(lines_of(loaded.problems))
+}
+
 /// The call is accepted. Without a folder for the records nothing is served, as in the Dart app, which crashes there.
-priv fn Caller.serving(c: Caller, given: Given, startup: chord.settings.Startup, loaded: chord.settings.Loaded, place: chord.settings.Place) -> Outcome {
-    let said: Vec<Said> = if c.stdin_tty { [Said.Err { text: "$line\n" } for line in BY_HAND] } else { [] }
+priv fn Caller.serving(c: Caller, given: Given, agent: str, command: Option<chord.settings.Command>, loaded: chord.settings.Loaded, place: chord.settings.Place, is_mcp: bool) -> Outcome {
+    let said: Vec<Said> = if c.stdin_tty { [Said.Err { text: "$line\n" } for line in if is_mcp { MCP_BY_HAND } else { BY_HAND }] } else { [] }
     let folder = c.records() catch { NotFound { why } => return failed(why).after(move said) }
-    Outcome { said: move said, status: 0, serves: .Some(Serving { agent: startup.agent.clone(), command: startup.command.clone(), given: given.clone(), config: chord.settings.config_home(c.xdg, c.home), place: place.clone(), launched: loaded.clone(), said: loaded.problems.clone(), records: move folder, is_fake: c.is_fake }) }
+    Outcome { said: move said, status: 0, serves: .Some(Serving { agent: agent.clone(), command: command.clone(), is_mcp, given: given.clone(), config: chord.settings.config_home(c.xdg, c.home), place: place.clone(), launched: loaded.clone(), said: loaded.problems.clone(), records: move folder, is_fake: c.is_fake }) }
 }
 
 priv fn misused_acp(message: str) -> Outcome { Outcome { said: [.Err { text: "chord: $message\n" }], status: 2 } }

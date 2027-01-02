@@ -193,6 +193,7 @@ chord gemini -C .
 chord agents           # agents, startup commands and own CLI availability
 chord agents --json    # versioned agent list for scripts
 chord acp codex         # serve ACP on stdin and stdout for another client
+chord mcp              # let an MCP client open agents and read their replies
 chord --continue       # the latest session here, again
 chord --resume <id>     # a recorded session, on its own agent
 chord --resume         # pick an earlier session

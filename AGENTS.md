@@ -387,6 +387,7 @@ B=build/linux-arm64
 # First use prints Docker's IDs. Keep them out of D.
 linux_box live true || exit 1
 D=$(linux_box live mktemp -d /tmp/chord.XXXXXXXX) || exit 1
+linux_box live chmod 755 "$D" || exit 1  # The run's user must read the build.
 linux_box live mkdir "$D/bin" || exit 1
 linux_box live cp "$B/fake" "$D/bin/ours" || exit 1
 linux_box live sha256sum "$D/bin/ours"
@@ -406,7 +407,7 @@ When the guards are due, run the controls first, then these in order.
 
 ```sh
 deno run -A "$L/guard.ts" "$D"          # agents start only scripted children
-deno run -A "$L/refuse.ts" "$D"         # no command means no agent
+deno run -A "$L/refuse.ts" "$D"         # no command means no agent, even in mcp
 deno run -A "$L/acp_guard.ts" "$D"      # client starts only scripted agents
 deno run -A "$L/guard_monitor.ts" "$D"  # only the refusing shell runs
 deno run -A "$L/guard_write.ts" "$D"    # only the agreed file and bytes
@@ -421,6 +422,7 @@ deno run -A "$L/leaving.ts" "$D"        # team exits, records and cleanup
 deno run -A "$L/crash.ts" "$D" trap kill  # keeper after a crash or KILL
 deno test -A "$L/print_tests.ts" -- "$D"  # -p pipes, signals and closed fds
 deno test -A "$L/acp_tests.ts" -- "$D"    # acp streams and stalled clients
+deno test -A "$L/mcp_tests.ts" -- "$D"    # mcp replies, asks, guard and exit
 deno run --allow-read "$L/readers.ts" build/chord-fake build/chord
 blood build ending.main -o build/ending
 deno test --allow-run=/usr/bin/expect "$L/ending_tests.ts" -- build/ending
@@ -554,8 +556,9 @@ and can change permission mode. Check constraints before starting the lead
 and again when opening a member.
 
 `-p` reads piped input before starting an agent and saves no record. It
-runs no local commands. `acp` speaks one JSON-RPC message per line on stdio.
-Keep diagnostics on stderr. Each open session has its own agent process.
+runs no local commands. `acp` and `mcp` speak one JSON-RPC message per line
+on stdio. Keep diagnostics on stderr. Each session has its own agent process.
+`acp` takes the agent at startup. With `mcp` each `open_agent` names one.
 
 ## Cursor Cloud ACP adapter
 
@@ -590,6 +593,7 @@ core/client/          turns and replies for ACP clients
 core/forms/           questions and answers
 core/roster/          agent names and reach
 core/serving/         server protocol and tools
+core/serving/stdio.blood MCP requests and answers on stdio
 core/session/         session state and events
 core/telling/         terminal notifications
 core/transcript/      transcript entries
@@ -597,12 +601,16 @@ app/                  running sessions, teams and tasks
 app/main.blood        shared command line and exit status
 app/cli/              arguments and help
 app/host/             processes, keeper, files and terminal
+app/host/above.blood  checks for chord mcp among parent processes
 app/host/gating.blood the window waits for a Linux start
 app/host/linux.blood  Linux processes, signals and gate
 app/host/numbers.blood system constants
 app/limits/           Claude and Codex limits on macOS and Linux
 app/print.blood       one prompt
 app/serving.blood     ACP server
+app/fronting.blood    MCP server on stdio
+app/fronted.blood     MCP calls, sessions and replies
+app/fronted_asks.blood permissions, forms and links for MCP clients
 app/upgrading/        upgrades
 app/ui/               window, prompt, keys and dialogs
 app/ui/alone.blood    prompt, permission and plan without a window
@@ -630,6 +638,7 @@ tool/hosting/         system calls, limits and upgrade archive probe
 tool/links/           restricted PATH for test scripts
 tool/linux/           Linux builds and test containers
 tool/live/            isolated runs, guards and captures
+tool/live/mcp_tests.ts chord mcp with a scripted client and agent
 tool/live/system.ts   system calls and checks for the live scripts
 tool/licences/        licence texts for ported code
 tool/notices.json     versions, pins and licences checked for NOTICES

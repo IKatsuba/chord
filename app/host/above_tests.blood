@@ -1,0 +1,54 @@
+namespace chord.host
+
+test "above: a chord mcp is known by its words, kept or not, and nothing that only names it is one" {
+    let all: Vec<(Vec<str>, bool)> = [
+        (["/usr/local/bin/chord", "mcp"], true),
+        (["chord", "mcp", "--agent-command", "x"], true),
+        (["/x/chord-fake", "mcp"], true),
+        (["chord", "--kept", "7", "mcp"], true),
+        (["chord", "--kept", "7,8", "mcp"], true),
+        (["chord", "--kept", "7"], false),
+        (["chord", "--kept", "7", "acp"], false),
+        (["chord", "acp"], false),
+        (["chord"], false),
+        (["chord", "acp", "mcp"], false),
+        (["node", "/x/bin/chord", "mcp"], false),
+        (["sh", "-c", "chord mcp"], false),
+        (["chords", "mcp"], false),
+        ([], false),
+    ]
+    for (words, is_it) in all { assert serves_mcp(words) == is_it }
+}
+
+test "above: every process above is looked at, up to the first of all, and never this one" {
+    let call: Vec<str> = ["chord", "mcp"]
+    let other: Vec<str> = ["zsh"]
+    // 9 is this one, below 7, 5, 3 and 1.
+    let above: fn(i32) -> i32 = { pid => if pid > 1 { pid - 2 } else { 0 } }
+    for at in [7i32, 5, 3, 1] { assert has_mcp_above(9, { pid => above(pid) }, { pid => if pid == at { call.clone() } else { other.clone() } }) }
+    assert !has_mcp_above(9, { pid => above(pid) }, { pid => if pid == 9 { call.clone() } else { other.clone() } })
+    // Nobody knows who is above 5; and one that is its own parent ends the search too.
+    assert !has_mcp_above(9, { pid => if pid == 5 { 0 } else { pid - 2 } }, { pid => if pid == 3 { call.clone() } else { other.clone() } })
+    assert !has_mcp_above(9, { pid => pid }, { _ => other.clone() })
+}
+
+test "above: the words and the parent are read as the system writes them" {
+    assert words_at(b"/x/chord\0mcp\0") == ["/x/chord", "mcp"]
+    assert words_at(b"a\0\0c\0d\0e\0") == ["a", "", "c", "d"] && words_at(b"") == [] && words_at(b"a\0cut") == ["a"]
+    // Behind the words stands the environment.
+    assert mac_words(b"\x02\0\0\0/x/chord\0\0\0\0chord\0mcp\0CHORD=1\0") == ["chord", "mcp"]
+    assert mac_words(b"\x02\0\0") == [] && mac_words(b"\x01\0\0\0/x") == []
+    assert parent_in(b"17 (a) b) S 42 17 17 0") == 42 && parent_in(b"17 (a") == 0 && parent_in(b"") == 0 && parent_in(b"17 (a) S x") == 0
+}
+
+test "above: the system tells who is above this process, and how that one and this were called" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.os.KqueueSys, std.os.FdAtSys, Spawn, Keep, Kernel.Live } {
+        let own = std.sys.Process.pid().to_i32()
+        assert Kernel.above(own) == Keep.parent()
+        let words = Kernel.words_of(own)
+        assert !words.is_empty() && !words[0].is_empty()
+        assert !Kernel.words_of(Keep.parent()).is_empty()
+        assert Kernel.above(0 - 1) == 0 && Kernel.words_of(0 - 1).is_empty()
+        assert !Keeper {}.is_below_mcp()
+    }
+}

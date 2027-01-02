@@ -65,10 +65,13 @@ test "starts: in chord as it is shipped the call's flags are main's agent's alon
 }
 
 /// The start that tests of several agents open them by, without a file read or a program run: every agent is `line`, in `/w`.
-fn scripted(line: str) -> Starts {
+fn scripted(line: str) -> Starts { scripted_in("/w", line) }
+
+/// The same in another folder.
+fn scripted_in(cwd: str, line: str = "x") -> Starts {
     let given = Given {}
     let _ = given.values.insert("agent-command", line.clone())
-    Starts { invoked: chord.settings.Startup { agent: "fake", command: .Some(.Line { line: line.clone() }), refused: .None, model: .None, effort: .None, permission_mode: .None }, given: move given, there: chord.settings.Loaded { settings: chord.settings.Settings {}, layers: [], problems: [] }, place: chord.settings.Place { cwd: "/w", home: .None, current: "/w" }, servers: [], is_fake: true }
+    Starts { invoked: chord.settings.Startup { agent: "fake", command: .Some(.Line { line: line.clone() }), refused: .None, model: .None, effort: .None, permission_mode: .None }, given: move given, there: chord.settings.Loaded { settings: chord.settings.Settings {}, layers: [], problems: [] }, place: chord.settings.Place { cwd: cwd.clone(), home: .None, current: cwd.clone() }, servers: [], is_fake: true }
 }
 
 test "starts: behind a client each session's agents start by the call and by the settings and servers of its own folder" {

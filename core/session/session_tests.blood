@@ -138,7 +138,7 @@ fn up_words(up: Up) -> str {
         .Settled { wait } => "SETTLED $wait",
         .Warned { why } => "WARNED $why",
         .Set { ask, fault } => "SET $ask${fault_words(fault)}",
-        .Followed { params } => "FOLLOWED $params",
+        .Followed { params, .. } => "FOLLOWED $params",
         .Watched { running, ended } => "WATCHED ${std.text.join(running, " ")} OVER ${std.text.join(ended, " ")}",
         .Titled { ask, title, fault } => "TITLED $ask ${title ?? "none"}${fault_words(fault)}",
     }

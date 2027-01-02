@@ -103,7 +103,8 @@ fn blocks(text: str, parts: Parts, links: str) -> str {
 /// The agent is sent `sent`, and `text` is what is known of it afterwards. Between the end of the connection and that of the process it waits for
 /// the latter to fail.
 priv fn Session.prompt(mut s: Session, text: str, sent: str, parts: Parts, links: str, now: Now, mut out: Vec<Act>, from: Option<chord.transcript.Sender> = .None) {
-    if s.shut_at.is_some() { return }
+    if s.shut_at.is_some() || s.strays() { return }
+    s.has_prompted = true
     let turn = if s.turn is .Some(ours) { ours.id.clone() } else { return }
     let part = std.mem.replace(mut s.first_part, .None)
     let text: str = if part is .Some(its) { "${its.block()}\n$text" } else { text.clone() }
@@ -115,8 +116,9 @@ priv fn Session.prompt(mut s: Session, text: str, sent: str, parts: Parts, links
     s.call(.Prompt, "session/prompt", "{\"sessionId\":${chord.json.encoded(s.id)},\"prompt\":[${blocks(sent, parts, links)}]}", mut out)
 }
 
-/// To an agent that is gone a prompt fails at once.
+/// To an agent that is gone a prompt fails at once, and to one that is not on what it has to be.
 priv fn Session.fail_gone(mut s: Session, now: Now, mut out: Vec<Act>) {
+    if s.strayed.clone() is .Some(why) { return s.ended(.Failed { failure: chord.transcript.Failure { message: why } }, now, mut out) }
     let gone: Option<End> = if s.phase is .Gone { words } { .Some(gone_end(words)) } else { .None }
     if gone is .Some(end) { s.ended(end, now, mut out) }
 }

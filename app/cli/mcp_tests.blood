@@ -1,0 +1,149 @@
+/// `chord mcp`: its call, and how an agent starts that its client asks for.
+namespace chord.cli
+
+priv fn err_of(outcome: Outcome) -> str {
+    let out = ""
+    for each in outcome.said { out.push(match each { .Err { text } => text.clone(), .Out { text } => "OUT $text" }) }
+    out
+}
+
+test "mcp: it takes no agent and no option but for its help, and the build of tool/fake the command of every agent" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-mcp-")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let all: Vec<(Vec<str>, str, str)> = [
+            (["--model"], "Unknown option \"--model\".", "Unknown option \"--model\"."),
+            (["--model=x"], "Unknown option \"--model\".", "Unknown option \"--model\"."),
+            (["-C", "x"], "Unknown option \"-C\".", "Unknown option \"-C\"."),
+            (["codex"], "Too many arguments: codex", "Too many arguments: codex"),
+            (["--help", "codex"], "Too many arguments: codex", "Too many arguments: codex"),
+            (["codex", "-h"], "Too many arguments: codex", "Too many arguments: codex"),
+            (["codex", "x"], "Too many arguments: codex x", "Too many arguments: codex x"),
+            (["--agent-command"], "Missing value for option \"--agent-command\".", "Unknown option \"--agent-command\"."),
+            (["--agent-command", "x"], "", "Unknown option \"--agent-command\"."),
+            (["--wait-ms", "5"], "", "Unknown option \"--wait-ms\"."),
+        ]
+        for (args, in_fake, shipped) in all {
+            let words: Vec<str> = ["mcp"]
+            for each in args { words.push(each.clone()) }
+            let caller = a_fake(root, words)?
+            caller.stdin_tty = false
+            for is_fake in [true, false] {
+                caller.is_fake = is_fake
+                let outcome = run(caller)
+                if is_fake && in_fake.is_empty() {
+                    assert outcome.serves.is_some() && outcome.status == 0 && outcome.said.is_empty()
+                    continue
+                }
+                assert outcome.serves.is_none() && outcome.status == 2
+                if is_fake { assert err_of(outcome) == "chord: $in_fake\n" } else { assert err_of(outcome) == "chord: $shipped\n" }
+            }
+        }
+        let help = run(a_fake(root, ["mcp", "--help"])?)
+        assert help.status == 0 && help.serves.is_none() && help.said == [Said.Out { text: "${mcp_help()}\n" }] && mcp_help().contains("Usage: chord mcp\n") && !mcp_help().contains("agent-command")
+        let typed = run(a_fake(root, ["mcp"])?)
+        assert err_of(typed) == "chord: mcp serves MCP on stdin and stdout, for a client that starts it.\nchord: nothing to press here. Ctrl-D or Ctrl-C leaves; `chord` opens a window.\n"
+        let .Some(serving) = typed.serves else { assert false; return }
+        let .Some(quick) = run(a_fake(root, ["mcp", "--wait-ms", "5"])?).serves else { assert false; return }
+        assert serving.wait_ms().is_none() && quick.wait_ms() == .Some(5)
+        assert serving.is_mcp && serving.agent == "" && serving.records == "$root/state/chord/records"
+    }
+}
+
+/// An id, where it is from, and a mark each for one that has to be taken and one that has to be shown.
+priv fn on(its: Option<chord.session.Starting>) -> str {
+    let .Some(one) = its else { return "-" }
+    "${one.id} (${one.from})${if one.is_required { "!" } else { "" }}${if one.is_confirmed { "!" } else { "" }}"
+}
+
+/// What starts for an order, or why nothing does.
+priv fn told_start(placed: Placed) -> str {
+    match placed.spec {
+        .Err(why) => why.clone(),
+        .Ok(spec) => "${spec.agent} ${match spec.command { .Line { line } => line.clone(), .Argv { argv } => std.text.join(argv, "|") }} ${on(spec.model)} ${on(spec.effort)} ${on(spec.mode)}",
+    }
+}
+
+test "mcp: an agent starts by the settings of the folder it is to work in, over which goes what the call names" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-mcp-")?
+        let made = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(made)?
+        let caller = a_fake(root, ["mcp"])?
+        caller.is_fake = false
+        std.sys.Fs.make_dir_all("$root/there/.chord")?
+        std.sys.write_text("$root/there/.chord/settings.json", r#"{"agents":{"codex":{"model":"m2","effort":"low","permissionMode":"plan"},"own":{"command":"own --acp"}}}"#)?
+        std.sys.write_text("$root/there/.mcp.json", r#"{"mcpServers":{"of-there":{"command":"s"}}}"#)?
+        std.sys.write_text("$root/there/a.txt", "")?
+        std.sys.Fs.make_dir_all("$root/other/sub")?
+        std.sys.Fs.symlink("$root/other/sub", "$root/work/link")?
+        let .Some(given) = run(caller).serves else { assert false; return }
+        let serving = given.clone()
+        for (folder, its, want) in [
+            ("work", Order { agent: "codex" }, "codex codex-acp - - -"),
+            ("there", Order { agent: "codex" }, "codex codex-acp m2 (set in .chord/settings.json) low (set in .chord/settings.json) plan (set in .chord/settings.json)"),
+            ("there/", Order { agent: "codex", model: .Some("m3"), effort: .Some("high"), mode: .Some("full") }, "codex codex-acp m3 (named in the call)!! high (named in the call) full (named in the call)!!"),
+            ("there", Order { agent: "own" }, "own own --acp - - -"),
+            ("none", Order { agent: "codex" }, "No folder at $root/none"),
+            ("there/none/..", Order { agent: "codex" }, "No folder at $root/there/none/.."),
+            ("there/a.txt/..", Order { agent: "codex" }, "No folder at $root/there/a.txt/.."),
+            ("there/a.txt", Order { agent: "codex" }, "$root/there/a.txt is not a folder"),
+        ] {
+            let said = told_start(serving.place_order("$root/$folder", its)).replace("../there/", "").replace("~/there/", "")
+            assert said == want
+        }
+        // One that a folder's file gives a command is known in that folder alone.
+        let unknown = told_start(serving.place_order("$root/work", Order { agent: "own" }))
+        assert unknown.starts_with("No agent named own; chord knows codex, ") && unknown.contains("claude")
+        // Where a `..` leads is for the system to say.
+        for (path, real) in [("work/link/..", "other"), ("work/link", "other/sub"), ("there/../there/.", "there")] {
+            let .Ok(at) = serving.place_order("$root/$path", Order { agent: "codex" }).spec else { assert false; return }
+            assert at.cwd == "$root/$real"
+        }
+        let placed = serving.place_order("$root/there", Order { agent: "claude" })
+        let .Ok(spec) = placed.spec else { assert false; return }
+        assert spec.cwd == "$root/there" && spec.brought.servers.len() == 1 && placed.starts.is_some()
+        let (starts, lines) = serving.home()
+        assert starts.cwd() == "$root/work" && starts.names()[0] == "codex" && lines.is_empty()
+    }
+}
+
+test "mcp: settings that name an agent nobody knows are no reason to offer it, and a refused command refuses" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-mcp-")?
+        let made = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(made)?
+        let caller = a_fake(root, ["mcp"])?
+        caller.is_fake = false
+        std.sys.write_text("$root/config/chord/settings.json", r#"{"agent":"gone","agents":{"claude":{"command":7}}}"#)?
+        let outcome = run(caller)
+        let .Some(given) = outcome.serves else { assert false; return }
+        let serving = given.clone()
+        let (starts, _) = serving.home()
+        assert !starts.names().contains("gone") && starts.names()[0] == "claude"
+        assert told_start(serving.place_order("$root/work", Order { agent: "gone" })).starts_with("No agent named gone; chord knows claude, ")
+        assert told_start(serving.place_order("$root/work", Order { agent: "claude" })).starts_with("claude not started: agents.claude.command in ")
+    }
+}
+
+test "mcp: the build of tool/fake starts every agent by the command of its call, and none without" {
+    provide { std.sys.Host, std.os.Libc, std.os.FdAtSys, std.sys.FsSys, chord.host.Spawn, chord.host.Disk.Live } {
+        let dir = std.r#test.TempDir.with_prefix("chord-mcp-")?
+        let made = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(made)?
+        for with_command in [true, false] {
+            let args: Vec<str> = ["mcp"]
+            if with_command { args.append_move(["--agent-command", "stand-in x"]) }
+            let .Some(given) = run(a_fake(root, args)?).serves else { assert false; return }
+            let serving = given.clone()
+            for name in all_names() {
+                let said = told_start(serving.place_order("$root/work", Order { agent: name.clone(), mode: .Some("full") }))
+                if name == "nobody" { assert said.starts_with("No agent named nobody; ") } else if with_command { assert said.starts_with("$name stand-in x ") } else { assert said == fake_refusal(name) }
+            }
+        }
+    }
+}

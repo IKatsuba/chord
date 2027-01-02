@@ -1,0 +1,367 @@
+/// What the person is asked through the client of `chord mcp`: when a question goes out, how long it is open, and that nothing but a clear yes is one.
+namespace chord.app
+
+priv const ASKS: str = "{\"elicitation\":{\"form\":{},\"url\":{}}}"
+
+priv const READS: str = "{\"to\":\"scout\"}"
+priv const SENDS: str = "{\"to\":\"scout\",\"text\":\"More\"}"
+
+/// A client that can ask, with an agent at work on its first turn.
+priv fn asking(can: str = ASKS) -> (Desk, u64) {
+    let d = desk(can)
+    let _ = d.opens("scout")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    (move d, proc)
+}
+
+/// The client's answer to question `n`.
+priv fn Desk.fills(mut d: Desk, n: u64, result: str) -> str { d.says("{\"jsonrpc\":\"2.0\",\"id\":$n,\"result\":$result}") }
+
+priv fn yes(name: str) -> str { "{\"action\":\"accept\",\"content\":{\"answer\":${chord.json.encoded(name)}}}" }
+
+/// How often the agent heard this as the result of its request `id`.
+priv fn Desk.heard_back(d: Desk, proc: u64, id: u64, result: str) -> u64 { d.agents.filter { each => each == "$proc {\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}" }.len() }
+
+priv const IS_YES: str = "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"yes\"}}"
+/// Where the agent offers nothing that says no.
+priv const IS_NONE: str = "{\"outcome\":{\"outcome\":\"cancelled\"}}"
+priv const IS_NO: str = "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"no\"}}"
+
+priv fn is_question(said: str, n: u64, parts: Vec<str>) -> bool { said.lines().len() == 1 && said.contains("\"id\":$n,\"method\":\"elicitation/create\"") && parts.all({ part => said.contains(part) }) }
+
+test "asks: a permission goes out whole, and the option the person names goes back" {
+    let (d, proc) = asking()
+    let said = d.agent(proc, "\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Edit it\",\"rawInput\":{\"path\":\"a.txt\",\"n\":2},\"content\":[{\"type\":\"diff\",\"path\":\"/w/a.txt\",\"oldText\":\"one\\ntwo\\n\",\"newText\":\"three\\n\"}]},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"},{\"optionId\":\"no\",\"name\":\"No\",\"kind\":\"reject_once\"}]}")
+    assert is_question(said, 1, [
+        "\"message\":\"scout (codex), an agent opened through chord, asks for permission in /w.\\nWhat follows is what it says it wants to do.\\n\\nEdit it\\npath: a.txt\\nn: 2\\n/w/a.txt:\\n    -one\\n    -two\\n    +three\"",
+        "\"enum\":[\"Yes\",\"No\"]",
+    ])
+    assert is_answer(d.sessions(), d.asked, ["\"state\":\"waiting\",\"asked\":\"Edit it\""])
+    assert d.fills(1, yes("Yes")) == ""
+    assert d.heard_back(proc, 8, IS_YES) == 1
+    let _ = d.writes(proc, "Done")
+    let end = d.stops(proc, 2)
+    assert is_answer(end, 1, ["\"replies\":[{\"text\":\"Done\"}]"]) && !end.contains("\"refused\"")
+}
+
+test "asks: what an agent told of a call before belongs to the permission that names it alone" {
+    let (d, proc) = asking()
+    let _ = d.updates(proc, "\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"t8\",\"title\":\"Old\",\"rawInput\":{\"command\":\"rm a\"}")
+    let _ = d.updates(proc, "\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t8\",\"rawInput\":{\"command\":\"rm b\"}")
+    assert is_question(d.agent(proc, "\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t8\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"}]}"), 1, ["\\n\\nOld\\ncommand: rm b\""])
+}
+
+test "asks: nothing in the words of an agent is hidden from the person" {
+    let (d, proc) = asking()
+    assert is_question(d.wants(proc, 8, "a\\u001b[2Kb\\u202ec\\u200bd\\re"), 1, ["a\\\\u{1b}[2Kb\\\\u{202e}c\\\\u{200b}d\\\\u{d}e"])
+}
+
+/// A permission of this call, with a yes alone to choose.
+priv fn Desk.permits(mut d: Desk, proc: u64, id: u64, call: str, session: str = "s") -> str { d.agent(proc, "\"id\":$id,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$session\",\"toolCall\":{$call},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"}]}") }
+
+test "asks: no line of what an agent says can pass for an input, a path or a choice of its own" {
+    for (call, shown) in [
+        // A value that looks like two, with a tab, a CR, an escape sequence and an empty line in it.
+        ("\"rawInput\":{\"command\":\"ls\\ncommand: rm\\n\\n\\ta\\rb\\u001b[2Kc\\u2028d\"}", "command:\\n    ls\\n    command: rm\\n    \\n    \\ta\\\\u{d}b\\\\u{1b}[2Kc\\\\u{2028}d"),
+        ("\"rawInput\":{\"a\\tb\\ncommand\":\"c\\td\\u000be\\u0085f\\u202eg\"}", "a\\\\u{9}b\\\\u{a}command: c\\\\u{9}d\\\\u{b}e\\\\u{85}f\\\\u{202e}g"),
+        ("\"title\":\"List\\ncommand: a\"", "List\\\\u{a}command: a"),
+        ("\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"command: a\"}}]", "text: command: a"),
+        ("\"content\":[{\"type\":\"diff\",\"path\":\"/w/a\\n/w/b\",\"newText\":\"i\\ncommand: j\\n\"}]", "/w/a\\\\u{a}/w/b:\\n    +i\\n    +command: j"),
+        ("\"content\":[{\"type\":\"diff\",\"newText\":\"i\\n\"}]", "a file it does not name:\\n    +i"),
+    ] {
+        let (d, proc) = asking()
+        assert is_question(d.permits(proc, 8, "\"toolCallId\":\"t\",$call"), 1, ["\\n\\n$shown\",\"requestedSchema\""])
+    }
+    let (d, proc) = asking()
+    assert is_question(d.agent(proc, "\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\\n\\tNo\\u202e\",\"kind\":\"allow_once\"}]}"), 1, ["\"enum\":[\"Yes\\\\u{a}\\\\u{9}No\\\\u{202e}\"]"])
+}
+
+test "asks: a diff has every line, also those of blanks and the last, and says where only the end of a file differs" {
+    for (old, new, shown) in [
+        ("a\\n", "a\\n\\n  \\n", "-a\\n    +a\\n    +\\n    +  "),
+        ("a  ", "a", "-a  \\n    +a"),
+        ("a", "a\\n", "-a\\n    \\\\ No newline at end of file\\n    +a"),
+        ("a\\r\\n", "", "-a\\\\u{d}"),
+    ] {
+        let (d, proc) = asking()
+        assert is_question(d.permits(proc, 8, "\"toolCallId\":\"t\",\"content\":[{\"type\":\"diff\",\"path\":\"f\",\"oldText\":\"$old\",\"newText\":\"$new\"}]"), 1, ["\\n\\nf:\\n    $shown\",\"requestedSchema\""])
+    }
+}
+
+test "asks: the name of an agent hides nothing either" {
+    let d = desk(ASKS)
+    let _ = d.opens("a\\u202eb")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    assert is_question(d.wants(proc, 8, "Run it"), 1, ["\"message\":\"a\\\\u{202e}b (codex), an agent"])
+}
+
+test "asks: two sessions never share what was told of a call, whatever is in their ids" {
+    let g = Guest { key: 1, id: "g", name: "n", runtime: "r", cwd: "/w", opening: 1 }
+    for (session, call, command) in [("s/a", "b c", "rm one"), ("s/a b", "c", "rm two")] {
+        let update = chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$call\",\"rawInput\":{\"command\":\"$command\"}}")?
+        g.hear_call(session, update.root())
+    }
+    for (session, call, command) in [("s/a", "b c", "rm one"), ("s/a b", "c", "rm two")] {
+        let params = chord.json.read("{\"sessionId\":\"$session\",\"toolCall\":{\"toolCallId\":\"$call\"}}")?
+        assert g.call_of(params.root()).contains(command)
+    }
+    // One that begins under an old id has nothing of the other.
+    g.hear_call("s/a", chord.json.read("{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"b c\",\"title\":\"New\"}")?.root())
+    assert !g.call_of(chord.json.read("{\"sessionId\":\"s/a\",\"toolCall\":{\"toolCallId\":\"b c\"}}")?.root()).contains("rm")
+}
+
+test "asks: options that share an id are not asked about, and those that share a name are told apart" {
+    for (second, is_asked) in [("\"optionId\":\"yes\",\"name\":\"Once\",\"kind\":\"allow_once\"", false), ("\"optionId\":\"yes\",\"name\":\"No\",\"kind\":\"reject_once\"", false), ("\"optionId\":\"once\",\"name\":\"Always\",\"kind\":\"allow_once\"", true)] {
+        let (d, proc) = asking()
+        let said = d.agent(proc, "\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run it\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Always\",\"kind\":\"allow_always\"},{$second}]}")
+        if is_asked {
+            assert is_question(said, 1, ["\"enum\":[\"Always\",\"Always (2)\"]"])
+            assert d.fills(1, yes("Always (2)")) == "" && d.heard_back(proc, 8, "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"once\"}}") == 1
+            continue
+        }
+        assert said == "" && d.fills(1, yes("Once")) == "" && d.heard_back(proc, 8, IS_NONE) == 1 && d.heard_back(proc, 8, IS_YES) == 0
+        assert is_answer(d.stops(proc, 2), 1, ["\"why\":\"the agent offered two choices under one id\""])
+    }
+}
+
+test "asks: a permission that says nothing says so, and one without a choice is refused for that" {
+    let (d, proc) = asking()
+    assert is_question(d.agent(proc, "\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"}]}"), 1, ["\\n\\nIt does not say what it wants to do.\""])
+    let _ = d.fills(1, yes("Yes"))
+    assert d.agent(proc, "\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run it\"},\"options\":[]}") == ""
+    assert d.heard_back(proc, 9, IS_NONE) == 1 && is_answer(d.stops(proc, 2), 1, ["\"why\":\"the agent offered nothing to choose from\""])
+}
+
+test "asks: a permission without a choice is refused for that, also where the client could not ask" {
+    let (d, proc) = asking("{}")
+    assert d.agent(proc, "\"id\":9,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run it\"},\"options\":[]}") == ""
+    assert d.heard_back(proc, 9, IS_NONE) == 1 && is_answer(d.stops(proc, 2), 1, ["\"why\":\"the agent offered nothing to choose from\""])
+}
+
+test "asks: all but the name of an option is a no, and the next answer says why" {
+    for (result, back, why) in [
+        (yes("No"), IS_NO, "the person answered \\\"No\\\""),
+        ("{\"action\":\"accept\"}", REFUSED, "the client's answer was none of the choices"),
+        (yes("yes"), REFUSED, "the client's answer was none of the choices"),
+        ("{\"action\":\"decline\"}", REFUSED, "the person declined"),
+        ("{\"action\":\"cancel\"}", REFUSED, "the person closed the question"),
+    ] {
+        let (d, proc) = asking()
+        let _ = d.wants(proc, 8, "Run it")
+        assert d.fills(1, result) == ""
+        assert d.heard_back(proc, 8, back) == 1 && d.heard_back(proc, 8, IS_YES) == 0
+        // A second answer is to nothing.
+        assert d.fills(1, yes("Yes")) == "" && d.heard_back(proc, 8, IS_YES) == 0
+        assert is_answer(d.stops(proc, 2), 1, ["\"refused\":[{\"asked\":\"Run it\",\"why\":\"$why\"}]"])
+    }
+}
+
+test "asks: a question is out for one agent at a time, the next comes with its answer, and another agent has its own" {
+    let (d, proc) = asking()
+    assert is_question(d.wants(proc, 8, "First"), 1, ["First"])
+    assert d.wants(proc, 9, "Second") == ""
+    let _ = d.opens("other")
+    let other = d.proc()
+    let _ = d.up(other, "o")
+    assert is_question(d.agent(other, "\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"o\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Third\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"}]}"), 2, ["other (codex)", "Third"])
+    assert is_question(d.fills(1, yes("Yes")), 3, ["Second"])
+    assert d.fills(3, yes("No")) == "" && d.heard_back(proc, 8, IS_YES) == 1 && d.heard_back(proc, 9, IS_NO) == 1
+    assert d.fills(2, yes("Yes")) == "" && d.heard_back(other, 8, IS_YES) == 1
+}
+
+test "asks: with no call for its agent a question is held until read_reply or send_message" {
+    for (tool, arguments) in [("read_reply", READS), ("send_message", SENDS)] {
+        let (d, proc) = asking()
+        let _ = d.takes_back(1)
+        assert d.wants(proc, 8, "Run it") == ""
+        // Time does not run out for a question that nobody saw.
+        assert d.passes(700_000) == ""
+        assert is_answer(d.sessions(), 2, ["\"state\":\"waiting\",\"asked\":\"Run it\""])
+        assert is_question(d.calls(tool, arguments), 1, ["Run it"])
+        assert d.fills(1, yes("Yes")) == "" && d.heard_back(proc, 8, IS_YES) == 1
+    }
+}
+
+test "asks: a call for another agent raises no question of this one" {
+    let (d, proc) = asking()
+    let _ = d.opens("other")
+    let _ = d.takes_back(1)
+    assert d.wants(proc, 8, "Run it") == ""
+}
+
+test "asks: a question stays open when its call is taken back, and a yes to it counts" {
+    let (d, proc) = asking()
+    assert is_question(d.wants(proc, 8, "Run it"), 1, [])
+    assert d.takes_back(1) == ""
+    assert d.fills(1, yes("Yes")) == "" && d.heard_back(proc, 8, IS_YES) == 1
+    let _ = d.writes(proc, "Ran")
+    assert d.stops(proc, 2) == ""
+    assert is_answer(d.calls("read_reply", READS), 2, ["\"replies\":[{\"text\":\"Ran\"}]"])
+}
+
+test "asks: the 50 s of a call stand still while a question is open, and go on behind it" {
+    let (d, proc) = asking()
+    assert d.passes(30_000) == ""
+    let _ = d.wants(proc, 8, "Run it")
+    assert d.passes(500_000) == ""
+    assert d.fills(1, yes("Yes")) == ""
+    assert d.passes(19_999) == "" && d.f.wake(d.now()) == .Some(1)
+    assert is_answer(d.passes(1), 1, ["\"state\":\"working\""])
+}
+
+test "asks: nobody in 10 minutes is a no, and the client is told that the question is over" {
+    let (d, proc) = asking()
+    let _ = d.wants(proc, 8, "Run it")
+    assert d.passes(599_999) == "" && d.f.wake(d.now()) == .Some(1)
+    let said = d.passes(1)
+    assert said.lines().len() == 1 && said.contains("notifications/cancelled") && said.contains("\"requestId\":1,")
+    assert d.heard_back(proc, 8, REFUSED) == 1
+    assert d.fills(1, yes("Yes")) == "" && d.heard_back(proc, 8, IS_YES) == 0
+    assert is_answer(d.stops(proc, 2), 1, ["\"why\":\"nobody answered within 10 minutes\""])
+}
+
+test "asks: a yes that comes when the 10 minutes are over is none, though nobody looked at the time" {
+    for (ms, is_late) in [(599_999u64, false), (600_000, true), (700_000, true)] {
+        let (d, proc) = asking()
+        let _ = d.wants(proc, 8, "Run it")
+        d.ms += ms
+        assert d.fills(1, yes("Yes")) == ""
+        assert d.heard_back(proc, 8, IS_YES) == (if is_late { 0 } else { 1 }) && d.heard_back(proc, 8, REFUSED) == (if is_late { 1 } else { 0 })
+        let end = d.stops(proc, 2)
+        assert end.contains("\"why\":\"nobody answered within 10 minutes\"") == is_late
+    }
+}
+
+test "asks: a client that hears of its call hears that the person is waited for" {
+    let d = desk(ASKS)
+    let _ = d.calls("open_agent", "{\"agent\":\"codex\",\"prompt\":\"Look\",\"name\":\"scout\"}", ",\"_meta\":{\"progressToken\":\"p\"}")
+    let proc = d.proc()
+    let _ = d.up(proc)
+    let _ = d.wants(proc, 8, "Run it")
+    assert d.f.wake(d.now()) == .Some(10_000)
+    assert d.passes(10_000).contains("\"message\":\"scout waits for your answer\"")
+    let _ = d.fills(1, yes("Yes"))
+    assert d.passes(10_000).contains("\"message\":\"scout is working · 20 s\"")
+}
+
+test "asks: a question is taken back from the client where the agent is gone, closed or cancels it" {
+    for way in 0..3 {
+        let (d, proc) = asking()
+        let _ = d.wants(proc, 8, "Run it")
+        let said: str = match way {
+            0 => d.dies(proc),
+            1 => d.calls("close_agent", READS),
+            _ => d.agent(proc, "\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":8}"),
+        }
+        assert said.lines().filter { each => each.contains("notifications/cancelled") && each.contains("\"requestId\":1,") }.len() == 1
+        assert d.fills(1, yes("Yes")) == "" && d.heard_back(proc, 8, IS_YES) == 0
+        assert d.f.wake(d.now()) != .Some(600_000)
+    }
+}
+
+test "asks: a form goes the same way, and what it was filled in with goes back" {
+    let form = "\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"s\",\"mode\":\"form\",\"message\":\"Who?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}}}}"
+    for (result, back) in [("{\"action\":\"accept\",\"content\":{\"name\":\"Ada\"}}", "{\"action\":\"accept\",\"content\":{\"name\":\"Ada\"}}"), ("{\"action\":\"decline\"}", "{\"action\":\"decline\"}"), ("{\"action\":\"accept\"}", "{\"action\":\"cancel\"}")] {
+        let (d, proc) = asking()
+        assert is_question(d.agent(proc, "\"id\":8,$form"), 1, ["\"message\":\"scout (codex), an agent opened through chord, asks:\\nWho?\"", "\"properties\":{\"name\":{\"type\":\"string\"}}"])
+        assert d.fills(1, result) == "" && d.heard_back(proc, 8, back) == 1
+    }
+}
+
+test "asks: a link goes to who can open one, for the web alone, and its end is told by the same id" {
+    for (can, url, why) in [(ASKS, "https://a.test/x", ""), ("{\"elicitation\":{}}", "https://a.test/x", "this client cannot open links"), (ASKS, "file:///etc/passwd", "chord passes on links to http and https alone")] {
+        let (d, proc) = asking(can)
+        let said = d.agent(proc, "\"id\":8,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"s\",\"mode\":\"url\",\"message\":\"Sign in\",\"url\":\"$url\",\"elicitationId\":\"e\"}")
+        if why.is_empty() {
+            let id = "${d.f.guests[0].id}-1"
+            assert is_question(said, 1, ["\"mode\":\"url\"", "\"url\":\"$url\",\"elicitationId\":\"$id\""])
+            assert d.fills(1, "{\"action\":\"accept\"}") == "" && d.heard_back(proc, 8, "{\"action\":\"accept\"}") == 1
+            assert d.agent(proc, "\"method\":\"elicitation/complete\",\"params\":{\"elicitationId\":\"e\"}").contains("\"method\":\"notifications/elicitation/complete\",\"params\":{\"elicitationId\":\"$id\"}")
+        } else {
+            assert said == "" && d.heard_back(proc, 8, "{\"action\":\"cancel\"}") == 1
+            assert is_answer(d.stops(proc, 2), 1, ["\"refused\":[{\"asked\":\"Sign in\",\"why\":\"$why\"}]"])
+        }
+    }
+}
+
+/// An agent has the person open a link, by its own id "e".
+priv fn Desk.links(mut d: Desk, proc: u64, session: str) -> str { d.agent(proc, "\"id\":8,\"method\":\"elicitation/create\",\"params\":{\"sessionId\":\"$session\",\"mode\":\"url\",\"message\":\"Sign in\",\"url\":\"https://a.test/x\",\"elicitationId\":\"e\"}") }
+
+priv fn Desk.is_done(mut d: Desk, proc: u64) -> str { d.agent(proc, "\"method\":\"elicitation/complete\",\"params\":{\"elicitationId\":\"e\"}") }
+
+test "asks: of two agents whose links have one id only that one's is done whose agent says so, and once" {
+    let (d, proc) = asking()
+    let _ = d.opens("other")
+    let other = d.proc()
+    let _ = d.up(other, "o")
+    assert is_question(d.links(proc, "s"), 1, ["Sign in"]) && is_question(d.links(other, "o"), 2, ["Sign in"])
+    for n in [1u64, 2] { assert d.fills(n, "{\"action\":\"accept\"}") == "" }
+    let (one, two) = (d.is_done(other), d.is_done(proc))
+    assert one.contains("\"elicitationId\":\"${d.f.guests[1].id}-2\"") && one.lines().len() == 1
+    assert two.contains("\"elicitationId\":\"${d.f.guests[0].id}-1\"") && two.lines().len() == 1
+    assert d.is_done(other) == "" && d.is_done(proc) == "" && d.f.links.is_empty()
+}
+
+test "asks: of an agent and its task whose links have one id only that one's is done that says so, whichever is first" {
+    for is_task_first in [true, false] {
+        let d = desk(ASKS)
+        d.f.server.callers = chord.host.Callers.new(4321, [5; 32])
+        let _ = d.opens("scout")
+        let proc = d.proc()
+        let _ = d.up(proc)
+        let launch = d.f.server.entries[0].app.launches[0]
+        d.f.server.entries[0].app.heard(.Called { ask: 1, launch, role: .Main, call: spawns("Fix it", "Fix"), input: "{}" }, d.now())
+        let _ = d.passes(0)
+        let task = d.f.server.entries[0].app.procs[1]
+        let _ = d.up(task, "t")
+        assert is_question(d.links(proc, "s"), 1, ["-1\""]) && d.links(task, "t") == ""
+        assert is_question(d.fills(1, "{\"action\":\"accept\"}"), 2, ["-2\""]) && d.fills(2, "{\"action\":\"accept\"}") == ""
+        assert d.heard_back(proc, 8, "{\"action\":\"accept\"}") == 1 && d.heard_back(task, 8, "{\"action\":\"accept\"}") == 1
+        for is_task in [is_task_first, !is_task_first] {
+            let said = d.is_done(if is_task { task } else { proc })
+            assert said.lines().len() == 1 && said.contains("\"elicitationId\":\"${d.f.guests[0].id}-${if is_task { 2u64 } else { 1u64 }}\"")
+        }
+        assert d.f.links.is_empty()
+    }
+}
+
+test "asks: nothing is said of a link that the client was not given, or that came to nothing" {
+    for way in 0..5 {
+        let (d, proc) = asking()
+        if way == 0 { let _ = d.takes_back(1) }
+        let _ = d.links(proc, "s")
+        match way {
+            0 => {},
+            1 => { let _ = d.fills(1, "{\"action\":\"decline\"}") },
+            2 => { let _ = d.agent(proc, "\"method\":\"$$/cancel_request\",\"params\":{\"requestId\":8}") },
+            3 => { let _ = d.passes(600_000) },
+            _ => {
+                let _ = d.fills(1, "{\"action\":\"accept\"}")
+                let _ = d.calls("close_agent", READS)
+            },
+        }
+        assert d.f.links.is_empty() && d.is_done(proc) == ""
+    }
+}
+
+test "asks: the way out takes back what is open" {
+    let (d, proc) = asking()
+    let _ = d.wants(proc, 8, "Run it")
+    d.f.leave(true, d.now())
+    let said = d.heard()
+    assert said.contains("notifications/cancelled") && said.contains("scout was closed while this call waited")
+}
+
+test "asks: a reply that is there is given before a question is raised, and says that one waits" {
+    let (d, proc) = asking()
+    let _ = d.takes_back(1)
+    let _ = d.writes(proc, "one")
+    let _ = d.stops(proc, 2)
+    // An agent below it asks when its own turn is over.
+    assert d.agent(proc, "\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\",\"title\":\"Run it\"},\"options\":[{\"optionId\":\"yes\",\"name\":\"Yes\",\"kind\":\"allow_once\"}]}") == ""
+    assert is_answer(d.calls("read_reply", READS), 2, ["\"state\":\"waiting\",\"asked\":\"Run it\"", "\"replies\":[{\"text\":\"one\"}]", "is waiting for the person to answer: Run it. Call read_reply with to"])
+    assert is_question(d.calls("read_reply", READS), 1, ["Run it"])
+    assert d.fills(1, yes("Yes")).contains("\"id\":3,\"result\"") && d.heard_back(proc, 8, IS_YES) == 1
+}

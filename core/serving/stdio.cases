@@ -1,0 +1,85 @@
+case before the session
+> {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}
+> {"jsonrpc":"2.0","id":"a","method":"server/discover"}
+> {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+> {"jsonrpc":"2.0","id":3,"method":"ping"}
+> {"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
++ ask choice
+case lines that are no messages
+> nothing
+> [{"jsonrpc":"2.0","id":1,"method":"ping"}]
+> 1
+> {"id":1,"method":"ping"}
+> {"jsonrpc":"2.0","id":null,"method":"ping"}
+> {"jsonrpc":"2.0","id":7,"result":{}}
+> {"jsonrpc":"2.0","id":1,"method":1}
+case the session and its tools
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
+> {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+> {"jsonrpc":"2.0","id":2,"method":"ping"}
+> {"jsonrpc":"2.0","id":3,"method":"resources/list"}
+> {"jsonrpc":"2.0","id":4,"method":"server/discover"}
+> {"jsonrpc":"2.0","id":5,"method":"initialize","params":{}}
++ ask choice
+case asked too early
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}
+> {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+case a version nobody knows
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2026-07-28","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}
++ ask link
++ ask choice
+case calls, their answers and ends
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
+> {"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"send_message","arguments":{"to":"ann","text":"x"},"_meta":{"progressToken":"p"}}}
++ progress 1
++ progress 1
++ serve 1
++ serve 1
++ progress 1
+> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_reply","arguments":{"to":"ann"}}}
++ progress 2
+> {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}
++ serve 2
+> {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}
+> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"open_agent","arguments":{"agent":"codex","prompt":"x","cwd":"here"}}}
+> {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"open_agent","arguments":{"agent":"codex"}}}
+> {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_team","arguments":{}}}
+> {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"spawn_task","arguments":{}}}
+> {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_agents","arguments":null}}
++ serve 3
+case arguments that are wrong, 2025-06-18
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
+> {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_agent","arguments":{"agent":"codex"}}}
+case questions, 2025-11-25
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"t","version":"1"}}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
++ ask choice
++ ask form
++ ask several
++ ask link
+> {"jsonrpc":"2.0","id":1,"result":{"action":"accept","content":{"answer":"No"}}}
+> {"jsonrpc":"2.0","id":2,"result":{"action":"accept","content":{"where":"a","n":1}}}
++ unask 3
+> {"jsonrpc":"2.0","id":3,"result":{"action":"accept","content":{}}}
+> {"jsonrpc":"2.0","id":4,"result":{"action":"accept"}}
++ done l-1
+case questions, 2025-06-18
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
++ ask choice
++ ask form
++ ask several
++ ask link
+case links alone
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{"url":{}}},"clientInfo":{"name":"t","version":"1"}}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
++ ask choice
++ ask link
+case questions, 2025-03-26
+> {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{"elicitation":{}},"clientInfo":{"name":"t","version":"1"}}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
++ ask choice

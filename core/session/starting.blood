@@ -70,7 +70,8 @@ fn Session.next_start(mut s: Session, now: Now, mut out: Vec<Act>) -> bool {
         let part = PARTS[s.started]
         if s.wanted_of(part) is .Some(want) {
             let on = s.standing(part)
-            if on.current != .Some(want.id.clone()) {
+            let current = if want.is_confirmed { s.confirmed(part) } else { on.current.clone() }
+            if current != .Some(want.id.clone()) {
                 // A model is asked for even where the agent lists none.
                 let why = if on.ids.is_empty() { if part is .Model { "" } else { "the agent offers no ${if part is .Effort { "efforts" } else { "modes" }}" } } else if on.ids.contains(want.id) { "" } else { "the agent offers ${std.text.join(on.ids, ", ")}" }
                 if why.is_empty() {
@@ -82,6 +83,11 @@ fn Session.next_start(mut s: Session, now: Now, mut out: Vec<Act>) -> bool {
             }
         }
         s.started += 1
+    }
+    // What was set after one may have moved it, and an agent that says nothing of it may be anywhere.
+    if s.astray() is .Some((part, want, why)) {
+        s.not_started(part, want, mut out, why)
+        return true
     }
     while s.started - PARTS.len() < s.spec.brought.entries.len() {
         let entry = read(s.spec.brought.entries[s.started - PARTS.len()])
@@ -131,7 +137,8 @@ fn Session.start_put(mut s: Session, refusal: Option<Refusal>, mut out: Vec<Act>
     s.started += 1
     let .Some(want) = s.wanted_of(part) else { return }
     if refusal is .Some(why) { return s.not_started(part, want, mut out, why.details) }
-    if !want.is_required { return }
+    // What is to be confirmed is looked at once all is asked for, and by what the agent said.
+    if !want.is_required || want.is_confirmed { return }
     if s.standing(part).current is .Some(on) { if on != want.id { s.not_started(part, want, mut out, "the agent is in $on") } }
 }
 
@@ -139,12 +146,92 @@ priv fn Session.not_started(mut s: Session, part: Part, want: Starting, mut out:
     let from = if want.from.is_empty() { "" } else { ", ${want.from}" }
     let said = "${part_words(part, want.id)}$from: $why"
     // The Dart app says the kind of its error before what it says; copied.
-    if want.is_required { return s.turned_away(StartFault { why: "Bad state: Could not $said", is_gone: false }, mut out) }
+    if want.is_required { return s.turned_away(StartFault { why: "${if want.is_confirmed { "" } else { "Bad state: " }}Could not $said", is_gone: false }, mut out) }
     if part is .Effort { s.effort_refused = .Some("Could not $said") }
     s.refusals += 1
     s.transcript.failed("starting-${s.refusals}", chord.transcript.Failure { message: "Could not $said" })
     if !s.is_task() { s.up(.Warned { why: "Could not $said" }, mut out) }
     if s.spec.who is .Nobody { .. } || s.is_task() { out.push(.Tell { news: .NotStarted { why: move said } }) }
+}
+
+/// What an agent says that it is on: the offer, or the options of an update or an answer. What it does not name is as it was.
+fn Session.hear_offer(mut s: Session, offer: Offer) {
+    if s.mode_by.is_none() { s.mode_by = offer.mode_option() catch { Odd { .. } => .None } }
+    if s.model_by.is_none() { s.model_by = offer.model_option() catch { Odd { .. } => .None } }
+    s.on_mode = offer.word("mode", s.mode_by).after(s.on_mode)
+    s.on_model = offer.word("model", s.model_by).after(s.on_model)
+}
+
+/// What the agent said it is on, as it is to be asked for next. The model that was set before may have brought another option for it, and then only
+/// what that one says counts.
+priv fn Session.confirmed(mut s: Session, part: Part) -> Option<str> {
+    match part {
+        .Mode => {
+            let by: Option<str> = s.offer.mode_option() catch { Odd { .. } => .None }
+            if by != s.mode_by {
+                s.on_mode = s.offer.word("mode", by).after(.None)
+                s.mode_by = move by
+            }
+            s.on_mode.clone()
+        },
+        .Model => {
+            let by: Option<str> = s.offer.model_option() catch { Odd { .. } => .None }
+            if by != s.model_by {
+                s.on_model = s.offer.word("model", by).after(.None)
+                s.model_by = move by
+            }
+            s.on_model.clone()
+        },
+        .Effort => .None,
+    }
+}
+
+/// The ids of the model and of the mode that the agent last said it is on.
+pub fn Session.is_on(s: Session) -> (Option<str>, Option<str>) { (s.on_model.clone(), s.on_mode.clone()) }
+
+/// Whether the agent itself has to say that it is on what it was asked for by.
+fn Session.is_judged(s: Session) -> bool {
+    for each in [s.spec.model.clone(), s.spec.mode.clone()] { if each is .Some(want) { if want.is_confirmed { return true } } }
+    false
+}
+
+fn Session.hear_options(mut s: Session, options: Option<std.json.DocNode>) {
+    let its = Offer {}
+    if its.take_options(options) { s.hear_offer(its) }
+}
+
+/// The agent did as it was asked. In the older ways that is all it says, and so its word for it. An answer to an option has the values: those that chord
+/// filled in itself are no word of the agent's.
+fn Session.hear_put(mut s: Session, asked: Put, answer: std.json.DocNode) {
+    if asked.method == SET_OPTION {
+        if !filled_in(answer.get("_meta")).contains("configOptions") { s.hear_options(answer.get("configOptions")) }
+        return
+    }
+    if asked.goal is .Model { s.on_model = .Some(asked.value.clone()) }
+    if asked.goal is .Mode {
+        s.on_mode = .Some(asked.value.clone())
+        // What it told of while it was asked is older than that.
+        if s.spec.mode is .Some(want) { if want.is_confirmed { s.offer.take_mode(asked.value) catch { Odd { .. } => return } } }
+    }
+}
+
+/// The first that has to be confirmed and is not what the agent last said it is on, and what it said.
+priv fn Session.astray(s: Session) -> Option<(Part, Starting, str)> {
+    for part in PARTS {
+        let .Some(want) = s.wanted_of(part) else { continue }
+        if !want.is_confirmed { continue }
+        let on: Option<str> = match part { .Model => s.on_model.clone(), .Mode => s.on_mode.clone(), .Effort => continue }
+        if on == .Some(want.id.clone()) { continue }
+        return .Some((part, want, if on is .Some(its) { "the agent is in $its" } else { "the agent does not say which ${if part is .Model { "model it is on" } else { "mode it is in" }}" }))
+    }
+    .None
+}
+
+/// Whether the first prompt must not go out, as the agent went elsewhere since it was ready. Nothing is sent to it then any more.
+fn Session.strays(mut s: Session) -> bool {
+    if s.has_prompted { return false }
+    if s.strayed.is_none() { if s.astray() is .Some((part, want, why)) { s.strayed = .Some("Could not ${part_words(part, want.id)}, ${want.from}: $why") } }
+    s.strayed.is_some()
 }
 
 /// Where the session stands with one of them: what it is on, what there is, and how it is set.

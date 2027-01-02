@@ -10,6 +10,7 @@ priv const FOLDERS: [str; 7] = ["work", "else", "refusing", "mending", "nowhere"
 
 /// How `chord acp` starts sessions, and what it says of each folder.
 priv fn serve_text(given: chord.cli.Serving, root: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    if given.is_mcp { return "serves mcp\n" }
     let serving = given.clone()
     let out = "serve ${chord.json.encoded(serving.agent)}\n"
     for folder in FOLDERS {
@@ -43,7 +44,7 @@ priv fn put_on(model: Option<chord.session.Starting>, effort: Option<chord.sessi
 /// The helps whole, then each case's answer, where a help stands as its name. The calls run in a
 /// folder of their own, called /root in both directions.
 fn cli(cases: str) -> str needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.os.Libc } fails { std.Malformed, std.sys.IoError, std.os.Errno, std.json.Bad } {
-    let out = "${chord.cli.chord_help()}\n${chord.cli.agents_help()}\n${chord.cli.acp_help()}\n${chord.cli.upgrade_help()}\n"
+    let out = "${chord.cli.chord_help()}\n${chord.cli.agents_help()}\n${chord.cli.acp_help()}\n${chord.cli.mcp_help()}\n${chord.cli.upgrade_help()}\n"
     let dir = std.r#test.TempDir.with_prefix("chord-cases-")?
     let made = dir.path()
     defer std.r#test.TempDir.close_quiet(move dir)
@@ -115,7 +116,7 @@ fn cli(cases: str) -> str needs { chord.host.Disk, std.sys.Env, std.sys.Fs, std.
             if last > 0 && pieces[last - 1].0 == to { pieces[last - 1].1.push(text) } else { pieces.push((move to, move text)) }
         }
         for (to, text) in pieces {
-            let shown = text.replace(chord.cli.chord_help(), "<chord help>").replace(chord.cli.agents_help(), "<agents help>").replace(chord.cli.acp_help(), "<acp help>").replace(chord.cli.upgrade_help(), "<upgrade help>")
+            let shown = text.replace(chord.cli.chord_help(), "<chord help>").replace(chord.cli.agents_help(), "<agents help>").replace(chord.cli.acp_help(), "<acp help>").replace(chord.cli.mcp_help(), "<mcp help>").replace(chord.cli.upgrade_help(), "<upgrade help>")
             for part in shown.replace(root, "/root").split("\n") { out.push("$to ${chord.json.plain(part)}\n") }
         }
         if !page.is_empty() { out.push("${page.replace(root, "/root")}\n") }

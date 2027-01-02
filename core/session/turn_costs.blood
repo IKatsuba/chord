@@ -94,8 +94,13 @@ priv fn TurnCosts.cost_of(c: TurnCosts, turn: Costed, now: u64) -> TurnCost {
     if turn.before.is_some() { return after.since(turn.before) }
     // chord's own goes on from the record's, which it was given back.
     if after.is_estimated { return after.since(if c.past is .Some(past) { if past.is_estimated && past.currency == after.currency { c.past.clone() } else { .None } } else { .None }) }
-    if !c.is_resumed || c.counts == .Some(.Opening) { return after.since(.None) }
-    if c.counts == .Some(.Session) { return after.since(if c.past is .Some(past) { if past.is_estimated { .None } else { c.past.clone() } } else { .None }) }
+    if !c.is_resumed { return after.since(.None) }
+    if c.counts is .Some(counts) {
+        let .Some(past) = c.past.clone() else { return after.since(.None) }
+        // A sum below the record's last can only have begun anew.
+        let has_begun_anew = counts == .Saved && after.currency == past.currency && after.amount.value() < past.amount.value()
+        return after.since(if past.is_estimated || has_begun_anew { .None } else { .Some(past) })
+    }
     // Whether this is the turn's or the session's nobody knows: its tokens are priced, as for an agent that gives no cost.
     let priced: Option<f64> = if turn.tokens is .Some(tokens) && turn.model is .Some(model) { chord.prices.turn_cost(model, tokens, now.to_i64()) } else { .None }
     if priced is .Some(amount) { TurnCost { cost: .Some(Cost { amount: .Real { x: amount }, currency: chord.prices.CURRENCY.clone(), is_estimated: true }) } } else { TurnCost { is_uncounted: true } }

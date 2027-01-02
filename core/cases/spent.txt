@@ -24,9 +24,9 @@ case 1
  step 7
   over turn-1 end_turn
   turn idle
-  spent {"turns":{"history-turn-1":{"inputTokens":100000},"turn-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}}}}
+  spent {"turns":{"history-turn-1":{"inputTokens":100000},"turn-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":1,"currency":"USD"}}}}
   kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
-  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":50000},"cost":{"amount":3,"currency":"USD"}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":50000},"cost":{"amount":1,"currency":"USD"}}
  step 8
 case 2
  step 0
@@ -115,9 +115,9 @@ case 4
  step 7
   over turn-1 end_turn
   turn idle
-  spent {"turns":{"history-turn-1":{"inputTokens":50000},"turn-1":{"inputTokens":10000}},"total":null,"model":null,"costs":{"history-uncounted-1-turn-1":{"model":null,"uncounted":true},"history-turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":4,"currency":"USD"}}}}
+  spent {"turns":{"history-turn-1":{"inputTokens":50000},"turn-1":{"inputTokens":10000}},"total":null,"model":null,"costs":{"history-uncounted-1-turn-1":{"model":null,"uncounted":true},"history-turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":1,"currency":"USD"}}}}
   kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
-  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":10000},"cost":{"amount":4,"currency":"USD"}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":10000},"cost":{"amount":1,"currency":"USD"}}
  step 8
 case 5
  step 0
@@ -199,11 +199,41 @@ case 7
   kept {"type":"state","options":{}}
   kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"person","images":0}
  step 6
-  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":3,"currency":"USD"}}}
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":6,"currency":"USD"}}}
  step 7
   over turn-1 end_turn
   turn idle
   spent {"turns":{"history-turn-1":{"inputTokens":100000},"history-message-5000-1":{"inputTokens":50000},"turn-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}},"history-message-5000-1":{"model":null,"cost":{"amount":3,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":3,"currency":"USD"}}}}
   kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
   kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":50000},"cost":{"amount":3,"currency":"USD"}}
+ step 8
+case 8
+ step 0
+  state {"mode":null,"pending":null,"settings":[],"queue":[],"asks":[]}
+ step 1
+ step 2
+  > {"jsonrpc":"2.0","method":"initialize","id":0,"params":{"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{},"url":{}},"plan":{},"subagents":{},"session":{"compaction":{},"notices":{}},"_meta":{"terminal_output_delta":true}},"clientInfo":{"name":"chord","version":"<version>"}}}
+ step 3
+  > {"jsonrpc":"2.0","method":"session/resume","id":1,"params":{"sessionId":"s","cwd":"/w","mcpServers":[],"_meta":{"claudeCode":{"options":{"promptSuggestions":false}}}}}
+ step 4
+  ready
+  0 {"turnId":"history-turn-1","kind":"user","text":"go"}
+  usage 1 2
+  spent {"turns":{"history-turn-1":{"inputTokens":100000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}}}}
+ step 5
+  > {"jsonrpc":"2.0","method":"session/prompt","id":2,"params":{"sessionId":"s","prompt":[{"type":"text","text":"go"}]}}
+  taken
+  1 {"turnId":"turn-1","kind":"user","text":"go"}
+  turn running "turn-1" 5000
+  kept {"type":"opened","at":5000}
+  kept {"type":"state","options":{}}
+  kept {"type":"prompt","turnId":"turn-1","at":5000,"prompt":"go","images":0}
+ step 6
+  kept {"type":"update","turnId":"turn-1","update":{"sessionUpdate":"usage_update","used":1,"size":2,"cost":{"amount":1,"currency":"USD"}}}
+ step 7
+  over turn-1 end_turn
+  turn idle
+  spent {"turns":{"history-turn-1":{"inputTokens":100000},"turn-1":{"inputTokens":50000}},"total":null,"model":null,"costs":{"history-turn-1":{"model":null,"cost":{"amount":2,"currency":"USD"}},"turn-1":{"model":null,"cost":{"amount":1,"currency":"USD"}}}}
+  kept {"type":"result","turnId":"turn-1","result":{"status":"completed","stopReason":"end_turn"}}
+  kept {"type":"usage","turnId":"turn-1","usage":{"inputTokens":50000},"cost":{"amount":1,"currency":"USD"}}
  step 8

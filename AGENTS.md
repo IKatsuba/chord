@@ -387,6 +387,7 @@ B=build/linux-arm64
 # First use prints Docker's IDs. Keep them out of D.
 linux_box live true || exit 1
 D=$(linux_box live mktemp -d /tmp/chord.XXXXXXXX) || exit 1
+linux_box live chmod 755 "$D" || exit 1  # The run's user must read the build.
 linux_box live mkdir "$D/bin" || exit 1
 linux_box live cp "$B/fake" "$D/bin/ours" || exit 1
 linux_box live sha256sum "$D/bin/ours"

@@ -47,8 +47,8 @@ test "guards: a release passes them in this order, reads alone, and signs in to 
         ]
         let pins = chord.agents.known().filter({ agent => agent.runner is .Npx | .Uvx })
         assert got.calls.count({ call => call.program == "curl" || call.program == "npm" && call.args[0] == "view" }) == pins.len() + 5
-        assert got.calls.any({ call => words_of(call) == "npm view @agentclientprotocol/claude-agent-acp@0.119.1 version $quiet" })
-        assert got.calls.any({ call => words_of(call) == "curl -q --silent --proto =https --max-time 30 --output /dev/null --write-out %{http_code} https://pypi.org/pypi/fast-agent-acp/0.11.2/json" })
+        assert got.calls.any({ call => words_of(call) == "npm view @agentclientprotocol/claude-agent-acp@0.120.1 version $quiet" })
+        assert got.calls.any({ call => words_of(call) == "curl -q --silent --proto =https --max-time 30 --output /dev/null --write-out %{http_code} https://pypi.org/pypi/fast-agent-acp/0.11.10/json" })
         assert !std.sys.Fs.exists("$box/chord/build/trial")?
 
         // One that stops before publish asks neither origin nor GitHub, and needs no terminal.
@@ -75,9 +75,9 @@ test "guards: what does not hold is refused by its name, nothing is changed by t
             ("npm view @chorded/chord@", failing("npm error code ETIMEDOUT\nSECRET\n"), "npm view @chorded/chord@1.2.0 version failed: ETIMEDOUT"),
             ("npm view @chorded/chord@", Ended { out: "SECRET\n" }, "npm view @chorded/chord@1.2.0 answered with another version"),
             ("npm view @chorded/cursor-cloud-acp@0.2.0", failing("npm error code E404\n"), "npm has no @chorded/cursor-cloud-acp@0.2.0, which core/agents.blood pins: release @chorded/cursor-cloud-acp first, or pin a version npm has"),
-            ("curl", Ended { out: "404" }, "PyPI has no fast-agent-acp@0.11.2, which core/agents.blood pins: pin a version PyPI has"),
-            ("curl", Ended { out: "503" }, "PyPI did not answer for fast-agent-acp@0.11.2: status 503"),
-            ("curl", Ended { exit: .Code { code: 6 }, out: "000", err: "SECRET" }, "PyPI did not answer for fast-agent-acp@0.11.2"),
+            ("curl", Ended { out: "404" }, "PyPI has no fast-agent-acp@0.11.10, which core/agents.blood pins: pin a version PyPI has"),
+            ("curl", Ended { out: "503" }, "PyPI did not answer for fast-agent-acp@0.11.10: status 503"),
+            ("curl", Ended { exit: .Code { code: 6 }, out: "000", err: "SECRET" }, "PyPI did not answer for fast-agent-acp@0.11.10"),
             ("git remote get-url origin", Ended { out: "https://SECRET@github.com/IKatsuba/chord.git\n" }, "${other}origin is another: see git remote -v"),
             ("git remote get-url --push", Ended { out: "git@github.com:IKatsuba/chord.git\nhttps://github.com/x/mirror.git\n" }, "${other}origin's push is another: see git remote -v"),
             ("git symbolic-ref", Ended { out: "next\n" }, "a release that publishes runs from main; HEAD is next"),

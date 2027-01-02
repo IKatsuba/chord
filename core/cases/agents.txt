@@ -26,9 +26,9 @@ claude
   runner npx
   word npx
   word -y
-  word @agentclientprotocol/claude-agent-acp@0.119.1
+  word @agentclientprotocol/claude-agent-acp@0.120.1
   install https://github.com/agentclientprotocol/claude-agent-acp
-  pinned @agentclientprotocol/claude-agent-acp@0.119.1
+  pinned @agentclientprotocol/claude-agent-acp@0.120.1
   servers true
   fast fast
 cline
@@ -47,10 +47,10 @@ codebuddy-code
   runner npx
   word npx
   word -y
-  word @tencent-ai/codebuddy-code@2.191.3
+  word @tencent-ai/codebuddy-code@2.193.0
   word --acp
   install https://www.codebuddy.cn/cli/
-  pinned @tencent-ai/codebuddy-code@2.191.3
+  pinned @tencent-ai/codebuddy-code@2.193.0
   servers true
   fast null
 codex
@@ -58,9 +58,9 @@ codex
   runner npx
   word npx
   word -y
-  word @agentclientprotocol/codex-acp@2.16.1
+  word @agentclientprotocol/codex-acp@2.18.0
   install https://github.com/agentclientprotocol/codex-acp
-  pinned @agentclientprotocol/codex-acp@2.16.1
+  pinned @agentclientprotocol/codex-acp@2.18.0
   servers true
   fast fast-mode
 cursor-cloud
@@ -78,9 +78,9 @@ deepagents
   runner npx
   word npx
   word -y
-  word deepagents-acp@0.1.47
+  word deepagents-acp@0.1.48
   install https://docs.langchain.com/oss/javascript/deepagents/overview
-  pinned deepagents-acp@0.1.47
+  pinned deepagents-acp@0.1.48
   servers true
   fast null
 dimcode
@@ -99,10 +99,10 @@ dirac
   runner npx
   word npx
   word -y
-  word dirac-cli@0.6.7
+  word dirac-cli@0.6.9
   word --acp
   install https://dirac.run
-  pinned dirac-cli@0.6.7
+  pinned dirac-cli@0.6.9
   servers true
   fast null
 factory-droid
@@ -110,25 +110,25 @@ factory-droid
   runner npx
   word npx
   word -y
-  word droid@1.39.0
+  word droid@1.44.1
   word exec
   word --output-format
   word acp-daemon
   env DROID_DISABLE_AUTO_UPDATE=true
   env FACTORY_DROID_AUTO_UPDATE_ENABLED=false
   install https://factory.ai/product/cli
-  pinned droid@1.39.0
+  pinned droid@1.44.1
   servers true
   fast null
 fast-agent
   title fast-agent
   runner uvx
   word uvx
-  word fast-agent-acp@0.11.2
+  word fast-agent-acp@0.11.10
   word -x
   env FAST_AGENT_MODEL=codexplan
   install https://fast-agent.ai
-  pinned fast-agent-acp@0.11.2
+  pinned fast-agent-acp@0.11.10
   servers true
   fast null
 gemini
@@ -168,11 +168,11 @@ grok-build
   runner npx
   word npx
   word -y
-  word @xai-official/grok@1.0.116
+  word @xai-official/grok@1.0.122
   word agent
   word stdio
   install https://x.ai/cli
-  pinned @xai-official/grok@1.0.116
+  pinned @xai-official/grok@1.0.122
   servers true
   fast null
 kilo
@@ -180,10 +180,10 @@ kilo
   runner npx
   word npx
   word -y
-  word @kilocode/cli@7.10.0
+  word @kilocode/cli@7.11.5
   word acp
   install https://kilo.ai/
-  pinned @kilocode/cli@7.10.0
+  pinned @kilocode/cli@7.11.5
   servers true
   fast null
 kimi
@@ -191,10 +191,10 @@ kimi
   runner npx
   word npx
   word -y
-  word @moonshot-ai/kimi-code@2.10.2
+  word @moonshot-ai/kimi-code@2.12.0
   word acp
   install https://moonshotai.github.io/kimi-code/
-  pinned @moonshot-ai/kimi-code@2.10.2
+  pinned @moonshot-ai/kimi-code@2.12.0
   servers true
   fast null
 minimax-code
@@ -202,10 +202,10 @@ minimax-code
   runner npx
   word npx
   word -y
-  word @minimax-ai/code-acp@0.9.2
+  word @minimax-ai/code-acp@0.9.4
   word acp
   install https://agent.minimax.io
-  pinned @minimax-ai/code-acp@0.9.2
+  pinned @minimax-ai/code-acp@0.9.4
   servers true
   fast null
 minion-code
@@ -223,10 +223,10 @@ nova
   runner npx
   word npx
   word -y
-  word @compass-ai/nova@1.1.71
+  word @compass-ai/nova@1.1.72
   word acp
   install https://www.compassap.ai/portfolio/nova.html
-  pinned @compass-ai/nova@1.1.71
+  pinned @compass-ai/nova@1.1.72
   servers true
   fast null
 pi-acp
@@ -244,10 +244,10 @@ qoder
   runner npx
   word npx
   word -y
-  word @qoder-ai/qodercli@1.2.2
+  word @qoder-ai/qodercli@1.2.9
   word --acp
   install https://qoder.com
-  pinned @qoder-ai/qodercli@1.2.2
+  pinned @qoder-ai/qodercli@1.2.9
   servers true
   fast null
 qwen-code
@@ -255,10 +255,10 @@ qwen-code
   runner npx
   word npx
   word -y
-  word @qwen-code/qwen-code@0.31.0
+  word @qwen-code/qwen-code@0.36.0
   word --acp
   install https://qwenlm.github.io/qwen-code-docs/en/users/overview
-  pinned @qwen-code/qwen-code@0.31.0
+  pinned @qwen-code/qwen-code@0.36.0
   servers true
   fast null
 sigit
@@ -266,9 +266,9 @@ sigit
   runner npx
   word npx
   word -y
-  word @smbcloud/sigit@1.7.12
+  word @smbcloud/sigit@1.7.13
   install https://github.com/getsigit/sigit
-  pinned @smbcloud/sigit@1.7.12
+  pinned @smbcloud/sigit@1.7.13
   servers true
   fast null
 autohand

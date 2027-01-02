@@ -95,7 +95,7 @@ test "resume: what the state does not record is refused, and nothing is changed 
         // Each guard of what is outside of the clone counts here too.
         for (start, ended, why) in [
             ("gh auth", failing("SECRET"), "`gh auth status` failed, and publishing makes a draft GitHub release with it: gh auth login signs in"),
-            ("curl", Ended { out: "404" }, "PyPI has no fast-agent-acp@0.11.2, which core/agents.blood pins: pin a version PyPI has"),
+            ("curl", Ended { out: "404" }, "PyPI has no fast-agent-acp@0.11.10, which core/agents.blood pins: pin a version PyPI has"),
             ("xcrun", failing("SECRET"), "`xcrun notarytool history --keychain-profile roost-notary` failed: without it nothing can be notarised"),
             ("git --no-optional-locks status", Ended { out: "?? stray\n" }, "the tree is not clean:\n?? stray$LAST"),
         ] {

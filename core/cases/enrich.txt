@@ -90,7 +90,7 @@ case 21
  step 3
   {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":3.0,"size":64000,"_meta":{"chord/filled":["size"]}}}}
  step 5
-  {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":3.0,"size":64000,"cost":{"amount":0.05166158000000001,"currency":"USD"},"_meta":{"chord/filled":["cost","size"]}}}}
+  {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":3.0,"size":64000,"cost":{"amount":0.015620987200000002,"currency":"USD"},"_meta":{"chord/filled":["cost","size"]}}}}
   as it came
 case 22
  step 0

@@ -1,0 +1,28 @@
+namespace chord.session
+
+test "background output from a child does not delay Claude's next cycle" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("go")
+    let _ = t.stops(2, "end_turn")
+    let heard = t.s.heard_at
+    for _ in 0..4 {
+        t.ms += 500
+        let _ = t.update_in("child", "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"a\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"a\",\"data\":\"x\"}}}")
+        assert t.s.heard_at == heard
+    }
+    let _ = t.chunk("new")
+    assert t.drawn().ends_with("cycle-1 new | running cycle-1")
+}
+
+priv fn dollars(n: i64) -> Cost { Cost { amount: .Whole { n }, currency: "USD" } }
+
+test "Claude's unchanged total costs zero and a late correction sets the next turn's baseline" {
+    let costs = TurnCosts.of("claude", true, .Some(dollars(5)))
+    costs.began("first")
+    let _ = costs.hear("first", dollars(5), 1)
+    assert (costs.ended("first", .None, .None, 2) ?? Figures { turn: "" }).cost.cost == .Some(dollars(0))
+    assert (costs.hear("first", dollars(7), 3) ?? Figures { turn: "" }).cost.cost == .Some(dollars(2))
+    costs.began("next")
+    let _ = costs.hear("next", dollars(8), 4)
+    assert (costs.ended("next", .None, .None, 5) ?? Figures { turn: "" }).cost.cost == .Some(dollars(1))
+}

@@ -1,0 +1,10 @@
+namespace chord.prices
+
+test "GPT-6 Cyber cache writes double only above 272000 tokens from the price change onward" {
+    let day: i64 = 20794 * 86_400_000
+    let at: Vec<(chord.session.Tokens, chord.json.Number)> = [(.CachedWrite, .Whole { n: 272000 })]
+    let above: Vec<(chord.session.Tokens, chord.json.Number)> = [(.CachedWrite, .Whole { n: 272001 })]
+    assert turn_cost("gpt-6-cyber", at, day) == .Some(6.8)
+    assert turn_cost("gpt-6-cyber", above, day - 1) == .Some(6.800025)
+    assert turn_cost("gpt-6-cyber", above, day) == .Some(13.60005)
+}

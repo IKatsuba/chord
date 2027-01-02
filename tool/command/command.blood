@@ -1,4 +1,4 @@
 /// The entry of the project's own command line, run from the root: `blood run dev.main -- --help`.
 namespace dev
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.os.Libc, std.sys.ProcSys } { provide { Programs.Live, Owners.Live } { did(std.os.args(), std.os.target() is .MacOs && std.os.host_cpu() is .Aarch64) } }
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Signals, std.os.Libc, std.sys.ProcSys } { provide { Programs.Live, Owners.Live } { entered(std.os.args(), std.os.target() is .MacOs && std.os.host_cpu() is .Aarch64) } }

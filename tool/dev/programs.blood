@@ -10,9 +10,10 @@ pub struct Refused { pub why: str }
 pub enum Way { Heard, Shown, Handed }
 
 /// A program and how it is started; `env` is `NAME=value` each, all that it gets, or ours where there is none. One that is `Heard` can be given
-/// `seconds`, after which it is killed with all that it started, and then a `signal` too, that it gets once it has said "ready".
+/// `seconds`, after which it is killed with all that it started, and then a `signal` too, that it gets once it has said "ready". Ctrl+C does not reach it
+/// then. One that `is_cleanup` is started after a Ctrl+C too.
 @derive(Eq, Show)
-pub struct Call { pub program: str, pub args: Vec<str> = [], pub cwd: str = "", pub env: Option<Vec<str>> = .None, pub way: Way = .Heard, pub seconds: u64 = 0, pub signal: i32 = 0 }
+pub struct Call { pub program: str, pub args: Vec<str> = [], pub cwd: str = "", pub env: Option<Vec<str>> = .None, pub way: Way = .Heard, pub seconds: u64 = 0, pub signal: i32 = 0, pub is_cleanup: bool = false }
 
 /// How it ended, and what was heard of it.
 @derive(Eq, Show)
@@ -49,6 +50,23 @@ pub layer Programs.Live: Programs needs { std.sys.Process, std.sys.ProcSys } {
     }
 }
 
+/// Once Ctrl+C was pressed nothing more is started but what cleans up. `watcher` keeps it from ending us at once; what we start has it end them as ever,
+/// and that is then no failure of theirs.
+layer Stoppable(watcher: view std.sys.SignalWatcher): Programs needs { Programs, std.sys.Signals } {
+    let came: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    fn run(call: Call) -> Ended fails { std.sys.IoError } {
+        if call.is_cleanup { return Programs.run(call)? }
+        if std.sys.Signals.try_recv(watcher)?.is_some() { came.store(true, .Relaxed) }
+        if came.load(.Relaxed) { fail std.sys.io_of(std.os.EINTR, call.program) }
+        let ended = Programs.run(call)?
+        if !ended.is_ok() && std.sys.Signals.try_recv(watcher)?.is_some() {
+            came.store(true, .Relaxed)
+            fail std.sys.io_of(std.os.EINTR, call.program)
+        }
+        ended
+    }
+}
+
 /// Waits for "ready" and sends the signal, while the number is the child's own, as nobody has waited for it; one that has shut its stdout gets nothing.
 priv fn signalled(mut child: std.sys.IoChild, mut out: std.bytes.Bytes, signal: i32) needs { std.sys.ProcSys } fails { std.sys.IoError } {
     while !std.text.from_utf8_lossy(out.view_of()).contains("ready\n") { if std.sys.IoChild.read_stdout_some(mut child, mut out)? == 0 { return } }
@@ -64,8 +82,17 @@ priv fn env_map(entries: [str]) -> std.sys.EnvMap fails { std.Malformed } {
     out
 }
 
+/// Why there is no end of it to tell of.
+fn unstarted(call: Call, kind: std.sys.IoKind) -> Refused {
+    Refused { why: match kind {
+        .Other { code } if code == std.os.EINTR => "stopped by Ctrl+C",
+        .TimedOut => "${call.program} did not end within ${call.seconds} seconds",
+        _ => "${call.program} cannot be started: ${kind.message()}",
+    } }
+}
+
 /// Runs it, however it ends.
-fn tried(call: Call) -> Ended needs { Programs } fails { Refused } { Programs.run(call) catch { std.sys.IoError { kind, .. } => fail Refused { why: "${call.program} cannot be started: ${kind.message()}" } } }
+fn tried(call: Call) -> Ended needs { Programs } fails { Refused } { Programs.run(call) catch { std.sys.IoError { kind, .. } => fail unstarted(call, kind) } }
 
 /// Runs it, and refuses any end but status 0, telling what it said unless that is a `secret`.
 pub fn ran(call: Call, is_secret: bool = false) -> Ended needs { Programs } fails { Refused } {

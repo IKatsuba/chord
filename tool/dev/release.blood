@@ -1,5 +1,5 @@
-/// The stages of a release, for all four systems and on this Mac alone: Linux in the container that tool/linux/box.ts makes, once its `up` has run. All
-/// is under build/release/. docs/design/CHD-700.md, section 6.
+/// The stages of a release, for all four systems and on this Mac alone: Linux in the container that tool/linux/box.ts makes, which box.blood
+/// brings up. All is under build/release/. docs/design/CHD-700.md, section 6.
 namespace dev
 
 /// In the order they run in.
@@ -75,7 +75,7 @@ fn build() needs { Programs, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc
         let binary = target.binary()
         fresh(above(binary))?
         if target.os is .Darwin { build_mac(target, binary)? } else {
-            ran(Call { program: "deno", args: ["run", "--no-remote", "--no-lock", "-A", "tool/linux/box.ts", if target.cpu == "x64" { "cross" } else { "build" }, "release.main"], env: .Some(env_with("DENO_NO_UPDATE_CHECK", "1") { _ => true }), way: .Shown })?
+            ran(box_call([if target.cpu == "x64" { "cross" } else { "build" }, "release.main"]))?
             copy_as("build/${target.name()}/release", binary, 0o755)?
         }
         let least = checked(target, binary)?

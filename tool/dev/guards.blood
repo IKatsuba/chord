@@ -1,12 +1,9 @@
-/// What has to hold before a release begins. Nothing here changes anything but build/, and `npm login`, which comes behind all the rest.
+/// What has to hold before a release begins. Nothing here changes the tree or what is public: a trial is signed in build/, and behind all the other checks
+/// Docker and the Linux container are started where they are needed, and then `npm login`.
 namespace dev
 
 /// The profile of the login keychain with the team's key for notarytool.
 const NOTARY: str = "roost-notary"
-/// Where tool/linux/box.ts builds, for both processors, and what it makes that of.
-const BOX: str = "chord-blood-arm64"
-const BOX_IMAGE: str = "chord-blood:arm64"
-const BOX_UP: str = "deno run --no-remote --no-lock -A tool/linux/box.ts up"
 
 /// What a release is of and does. `is_publishing` counts in a dry run too: it looks at all that the release would.
 @derive(Eq, Show)
@@ -14,8 +11,8 @@ struct Plan { version: str, current: str, stages: Vec<Stage>, is_dry: bool = fal
 
 fn Plan.is_publishing(p: Plan) -> bool { p.stages.contains(Stage.Publish) }
 
-/// The guards of a release that begins.
-fn preflight(plan: Plan) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+/// The guards of a release that begins. What the container is `owed` for them stands also where a later one refuses.
+fn preflight(plan: Plan, mut owed: Owed) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     clean_tree()?
     if plan.is_publishing() && !plan.is_dry { terminal_there()? }
     free_on_npm(plan)?
@@ -28,14 +25,15 @@ fn preflight(plan: Plan) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, st
         if draft_at(tag_of(plan.version))?.is_some() { fail Refused { why: "${tag_of(plan.version)} has a draft release on GitHub already" } }
     }
     if plan.version != plan.current { signing_is_on()? }
-    ready_for(plan.stages, plan.is_dry)?
+    ready_for(plan.stages, plan.is_dry, mut owed)?
 }
 
-/// The guards of what the stages need, the sign-in to npm last: it may change the person's settings.
-fn ready_for(stages: [Stage], is_dry: bool) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+/// The guards of what the stages need. The container comes once all that only asks has passed, and the sign-in to npm last: it may change the person's settings.
+fn ready_for(stages: [Stage], is_dry: bool, mut owed: Owed) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     tools_there(stages)?
     if has_stage(stages, .Notarise) { notary_answers()? }
     if has_stage(stages, .Sign) { trial_signature()? }
+    box_up(stages, mut owed)?
     npm_signed_in(is_dry)?
 }
 
@@ -216,22 +214,16 @@ priv fn programs_of(stage: Stage) -> Vec<str> {
     }
 }
 
-/// All that the stages start is there, and as it has to be.
+/// All that the stages start is there, and as it has to be. Of Docker it is its program alone.
 fn tools_there(stages: [Stage]) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused, std.sys.IoError } {
     let seen: Set<str> = Set.new()
     for stage in stages { for name in programs_of(stage) {
         if !seen.insert(name.clone()) { continue }
         if !tried(Call { program: "/usr/bin/which", args: [name.clone()] })?.is_ok() { fail Refused { why: "$name is not on PATH, and ${stage.word()} needs it" } }
     } }
-    if has_stage(stages, .Build) {
-        let _ = linker()?
-        // As box.ts asks of it: it runs, and has no network any more.
-        let ended = tried(Call { program: "docker", args: ["container", "inspect", "--format", "{{.State.Running}} {{len .NetworkSettings.Networks}}", BOX] })?
-        if !ended.is_ok() || ended.out.trim() != "true 0" { fail Refused { why: "the Linux container $BOX is not up: $BOX_UP" } }
-    }
+    if has_stage(stages, .Build) { let _ = linker()? }
     if has_stage(stages, .Selftest) {
         if !tried(Call { program: "arch", args: ["-x86_64", "/usr/bin/true"] })?.is_ok() { fail Refused { why: "Rosetta is missing, and selftest starts the binary for Intel Macs: softwareupdate --install-rosetta" } }
-        if !tried(Call { program: "docker", args: ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE] })?.is_ok() { fail Refused { why: "the image $BOX_IMAGE is missing, and selftest starts the Linux binaries in it: $BOX_UP" } }
     }
     if has_stage(stages, .Pack) {
         bsdtar_there()?

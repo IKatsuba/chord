@@ -95,7 +95,8 @@ blood build chord.main --target x86_64-apple-darwin -o build/chord-darwin-x64
 blood build fake.main --target x86_64-apple-darwin -o build/chord-fake-x64
 ```
 
-For Linux use Docker. `up` fetches the packages, then disconnects the
+Teams use these Docker commands for their own Linux builds and tests.
+A release needs none of them. `up` fetches the packages, then disconnects the
 network. Nothing of the Mac is mounted in the build container. `sync`
 copies the working tree, including uncommitted changes. `run`, `build`
 and `cross` sync first. Run only one of these four at a time.
@@ -485,14 +486,22 @@ unfinished, even a local selection resumes it. Run only `--only notices`
 in that case. Local Mac builds are signed ad hoc.
 
 For local packaging use an Apple silicon Mac with `lld@21` and Docker.
-Use `linux_box` above and run `linux_box down` even on failure.
 
 ```sh
-linux_box up &&
 blood run dev.main -- release chord --only build,notices,pack,formula &&
 ruby -c build/release/chord.rb
-linux_box down
 ```
+
+Before npm sign-in and the version commit, the release starts Docker
+(OrbStack or Docker Desktop) and the Linux container as needed for
+`build` and `selftest`. At the end, even after a failure or Ctrl+C, it
+removes a container it made or stops one it started. It leaves an already
+running container alone. Docker stays on and the image stays.
+
+Under `blood run`, Ctrl+C returns the prompt before cleanup finishes.
+After a closed terminal or KILL, run `docker rm -f chord-blood-arm64`
+if the release made the container, or `docker stop chord-blood-arm64`
+if it started a stopped one.
 
 Stages in order, with output in `build/release/`.
 
@@ -512,8 +521,8 @@ the reviewed Node and npm in isolation. The only Homebrew command allowed
 is `brew --prefix lld@21`.
 
 For a release you also need Rosetta, one Developer ID Application identity and
-the `roost-notary` keychain profile. Run `linux_box up` first. Start in a
-terminal with `gh` signed in and a clean `main` level with `origin`
+the `roost-notary` keychain profile. Start in a terminal with
+`gh` signed in and a clean `main` level with `origin`
 (`IKatsuba/chord`), or the matching branch for `--channel`. npm runs
 `npm login` if needed and asks for browser approval five times. `--bump`
 commits and pushes `core/version.blood` before the stages. Enable

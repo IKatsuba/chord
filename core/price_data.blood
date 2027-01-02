@@ -1,5 +1,5 @@
 // Edited by hand, a line for each model; how they are written is said above them. The prices are those of
-// @pydantic/genai-prices 0.4.1: https://github.com/pydantic/genai-prices
+// @pydantic/genai-prices 0.4.2: https://github.com/pydantic/genai-prices
 //
 // The MIT License (MIT)
 //
@@ -61,6 +61,7 @@ priv const DATA: str = r#">anthropic *claude
 >cerebras *cerebras
 =gemma-4-31b|^cerebras/gemma-4-31b|^cerebras:gemma-4-31b 131072 i0.99,o1.49
 =gpt-oss-120b|^cerebras/gpt-oss-120b|^cerebras:gpt-oss-120b 131072 i0.35,o0.75
+=inkling-2-small 262144 i0.19,o1.5
 =llama-3.3-70b|^cerebras/llama-3.3-70b|^cerebras:llama-3.3-70b 128000 i0.85,o1.2
 =llama3.1-8b|^cerebras/llama3.1-8b|^cerebras:llama3.1-8b 32768 i0.1,o0.1
 =qwen-3-32b|^cerebras/qwen-3-32b|^cerebras:qwen-3-32b 131072 i0.4,o0.8
@@ -155,6 +156,7 @@ priv const DATA: str = r#">anthropic *claude
 >databricks ^databricks-|^system.ai.
 =databricks-bge-large-en|=system.ai.bge-large-en 512 i0.1
 =databricks-deepseek-v4-1-flash|=system.ai.deepseek-v4-1-flash - i0.3,r0.03,o1.2
+=databricks-deepseek-v4-1-flash-1017|=system.ai.deepseek-v4-1-flash-1017 - i0.3,r0.007,o1.2
 =databricks-deepseek-v4-flash-0731|=system.ai.deepseek-v4-flash-0731 - i0.14,r0.028,o0.28
 =databricks-deepseek-v4-pro-0813|=system.ai.deepseek-v4-pro-0813 - i1.32,r0.132,o3.96
 =databricks-gemma-3-12b|=system.ai.gemma-3-12b 128000 i0.15,o0.5
@@ -171,13 +173,16 @@ priv const DATA: str = r#">anthropic *claude
 =databricks-llama-4-maverick|=system.ai.llama-4-maverick - i0.5,o1.5
 =databricks-meta-llama-3-1-8b-instruct|=system.ai.meta-llama-3-1-8b-instruct 128000 i0.15,o0.45
 =databricks-meta-llama-3-3-70b-instruct|=system.ai.meta-llama-3-3-70b-instruct 128000 i0.5,o1.5
+=databricks-openjev-qwen35-4b|=system.ai.openjev-qwen35-4b - i0.042
 =databricks-qwen3-embedding-0-6b|=system.ai.qwen3-embedding-0-6b - i0.02
 =databricks-qwen3-next-80b-a3b-instruct|=system.ai.qwen3-next-80b-a3b-instruct - i0.15,o1.2
 =databricks-qwen35-122b-a10b|=system.ai.qwen35-122b-a10b 256000 i0.22,o2.2
 >deepseek ^deepseek
-^deepseek-chat|=deepseek-chat-v3-0324 64000 t1800-59400:i0.27,r0.07,o1.1 i0.135,r0.035,o0.55
+=deepseek-chat|^deepseek-chat:|^deepseek-chat-v3. 64000 d20569:i0.14,r0.0028,o0.28 d20567:i0.14,r0.028,o0.28 d20360:i0.28,r0.028,o0.42 d20336:i0.56,r0.07,o1.68 t1800-59400:i0.27,r0.07,o1.1 i0.135,r0.035,o0.55
+=deepseek-chat-v3|^deepseek-chat-v3- 64000 t1800-59400:i0.27,r0.07,o1.1 i0.135,r0.035,o0.55
 =deepseek-flash 1000000 t21600-36000:i0.3,r0.006,o1.2 t3600-14400:i0.3,r0.006,o1.2 i0.15,r0.003,o0.6
-=deepseek-reasoner|^deepseek-r1|=deepseek-r1-0528 64000 t1800-59400:i0.55,r0.14,o2.19 i0.135,r0.035,o0.55
+^deepseek-r1 64000 t1800-59400:i0.55,r0.14,o2.19 i0.135,r0.035,o0.55
+=deepseek-reasoner 64000 d20569:i0.14,r0.0028,o0.28 d20567:i0.14,r0.028,o0.28 d20360:i0.28,r0.028,o0.42 d20336:i0.56,r0.07,o1.68 t1800-59400:i0.55,r0.14,o2.19 i0.135,r0.035,o0.55
 =deepseek-v3.1-terminus 128000 i0.27,r0.13,o0.95
 =deepseek-v3.2 128000 i0.2288,o0.3432
 =deepseek-v3.2-exp 128000 i0.27,o0.41
@@ -197,6 +202,9 @@ priv const DATA: str = r#">anthropic *claude
 =accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex - i0.15,r0.003,o0.6
 =accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast - d20781:i1.2,r0.024,o4.8 i2.4,r0.048,o9.6
 =accounts/fireworks/routers/deepseek-v4p1-flash-1017-us - i0.45,r0.009,o1.8
+=accounts/fireworks/models/deepseek-v4p1-flash-1214 - i0.15,r0.003,o0.6
+=accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast - i0.375,r0.0075,o1.5
+=accounts/fireworks/routers/deepseek-v4p1-flash-1214-us - i0.1875,r0.00375,o0.75
 =accounts/fireworks/routers/deepseek-v4p1-flash-us - i0.45,r0.009,o1.8
 =accounts/fireworks/models/ember-1 - i3,r0.3,o15
 =accounts/fireworks/models/gemma-3-27b-it 131000 i0.1,o0.1
@@ -208,8 +216,12 @@ priv const DATA: str = r#">anthropic *claude
 =accounts/fireworks/models/glm-5p3 - i1.4,r0.26,o4.4
 =accounts/fireworks/routers/glm-5p3-fast - i2.1,r0.39,o6.6
 =accounts/fireworks/models/glm-5p3-flash - i0.15,r0.03,o0.5
+=accounts/fireworks/routers/glm-5p3-flash-flex - i0.075,r0.015,o0.25
+=accounts/fireworks/routers/glm-5p3-flash-ultrafast - i0.375,r0.075,o1.25
 =accounts/fireworks/routers/glm-5p3-flash-us - i0.225,r0.045,o0.75
+=accounts/fireworks/routers/glm-5p3-flex - i0.7,r0.13,o2.2
 =accounts/fireworks/routers/glm-5p3-us - i2.1,r0.39,o6.6
+=accounts/fireworks/models/glm-5p4 - i1.4,r0.26,o4.4
 =accounts/fireworks/models/gpt-oss-120b 131072 d20745:i0.15,r0.015,o0.6 i0.15,r0.014,o0.6
 =accounts/fireworks/models/gpt-oss-20b 131072 i0.07,r0.035,o0.3
 =accounts/fireworks/models/hy4-flash - i0.07,r0.003,o0.281
@@ -225,12 +237,15 @@ priv const DATA: str = r#">anthropic *claude
 =accounts/fireworks/routers/kimi-k3-fast 1040000 i4.5,r0.45,o22.5
 =accounts/fireworks/routers/kimi-k3-us 1040000 d20697:i4.5,r0.45,o22.5 i3.3,r0.33,o16.5
 =accounts/fireworks/models/kimi-k3p1-pro - i2,r0.2,o10
+=accounts/fireworks/routers/kimi-k3p1-pro-ultrafast - i5,r0.5,o25
 =accounts/fireworks/routers/kimi-k3p1-pro-us - i2.5,r0.25,o12.5
 =accounts/fireworks/models/llama-v3p1-8b-instruct 131000 i0.2,o0.2
 =accounts/fireworks/models/llama4-maverick-instruct-basic 1000000 i0.22,o0.88
 =accounts/fireworks/models/minimax-m2p1 204800 i0.3,o1.2
 =accounts/fireworks/models/minimax-m2p7 - i0.3,r0.06,o1.2
 =accounts/fireworks/models/minimax-m3 524288 i0.3,r0.06,o1.2
+=accounts/fireworks/models/minimax-m3p1-flash - i0.15,r0.015,o0.6
+=accounts/fireworks/models/minimax-m4 - i0.8,r0.05,o3.1
 =accounts/fireworks/models/muse-spark-open - i1.25,r0.15,o4.25
 =accounts/fireworks/models/nemotron-3-ultra-nvfp4 262000 i0.6,r0.12,o2.4
 =accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b - i0.05,r0.01,o0.2
@@ -240,6 +255,7 @@ priv const DATA: str = r#">anthropic *claude
 =accounts/fireworks/models/qwen3p7-plus 262144 i0.4,r0.08,o1.6
 =accounts/fireworks/models/qwen3p8-max - i2,r0.25,o6
 =accounts/fireworks/models/qwen4-max - i1.5,r0.075,o4.5
+=accounts/fireworks/models/ultramarine-1-flash - i0.15,r0.03,o0.5
 =accounts/fireworks/routers/ultramarine-1-flash-us|=accounts/fireworks/models/ultramarine-1-flash-us - d20760:i0.15,r0.03,o0.5 i0.225,r0.045,o0.75
 >google *gemini|^genie- anthropic
 *claude-3-5-haiku 200000 i0.8,w1,r0.08,o4
@@ -363,6 +379,7 @@ $gemini-2.0-flash|*gemini-2.0-flash-0|*gemini-2.0-flash-exp|*gemini-2.0-flash-th
 *m2.7-highspeed 204800 i0.6,w0.375,r0.06,o2.4
 =minimax-m3.1-flash 1000000 i0.15,r0.015,o0.6
 =minimax-m4 1000000 i0.8,r0.05,o3.1
+=minimax-m4-highspeed 1000000 i1.6,r0.1,o6.2
 =minimax-01 1000192 i0.2,o1.1
 =minimax-m1 - i0.4,o2.2
 =minimax-m3 1000000 i0.3<512000=0.6,r0.06<512000=0.12,o1.2<512000=2.4
@@ -415,10 +432,13 @@ $gemini-2.0-flash|*gemini-2.0-flash-0|*gemini-2.0-flash-exp|*gemini-2.0-flash-th
 =pixtral-large-latest|=pixtral-large-2411 - i2,o6
 =voxtral-mini-latest|=voxtral-mini-2602 16384 +2
 =voxtral-mini-transcribe-3-0 - +2
+=voxtral-mini-transcribe-3-1 - +2
 =voxtral-mini-transcribe-realtime-2602 - +2
 =voxtral-mini-transcribe-realtime-3-0 - +2
-=voxtral-small-24b-2507|=voxtral-small-2507|=voxtral-small-latest 32768 d20676:i0.1,r0.01,o0.4,+2 i0.1,r0.01,o0.3,+2
+=voxtral-mini-transcribe-realtime-3-1 - +2
+=voxtral-small-24b-2507|=voxtral-small-2507|=voxtral-small-latest 32768 d20797:i0.1,r0.01,o0.3,+2 d20676:i0.1,r0.01,o0.4,+2 i0.1,r0.01,o0.3,+2
 =voxtral-small-transcribe-3-0 - +2
+=voxtral-small-transcribe-3-1 - +2
 =zai-glm-5-3 - i1.4,r0.14,o4.4
 =zai-glm-5-3-flash - i0.15,r0.03,o0.5
 =zai-glm-5-4 1000000 i1.4,r0.14,o4.4
@@ -436,6 +456,7 @@ $gemini-2.0-flash|*gemini-2.0-flash-0|*gemini-2.0-flash-exp|*gemini-2.0-flash-th
 =kimi-k3 1048576 i3,w3,r0.3,o15,+1
 =kimi-k3.1-pro 1048576 i2,w2,r0.2,o10,+1
 =kimi-k3.1-pro-highspeed 1048576 i4,w4,r0.2,o20,+1
+=kimi-k3.2-flash 1048576 i0.3,w0.3,r0.006,o1.2,+1
 =moonshot-v1-128k|=moonshot-v1-128k-vision-preview 131072 i2,o5
 =moonshot-v1-32k|=moonshot-v1-32k-vision-preview 32768 i1,o3
 =moonshot-v1-8k|=moonshot-v1-8k-vision-preview 8192 i0.2,o2
@@ -509,19 +530,24 @@ $gemini-2.0-flash|*gemini-2.0-flash-0|*gemini-2.0-flash-exp|*gemini-2.0-flash-th
 =gpt-6-astra|=gpt-6-astra-####-##-## 1050000 i10<272000=20,w12.5<272000=25,r1<272000=2,o50<272000=75,+2
 =gpt-6-astra-healthcare - i10<272000=20,r1<272000=2,o50<272000=75
 =gpt-6-astra-law - i10<272000=20,r1<272000=2,o50<272000=75
-=gpt-6-cyber - d20781:i20<272000=40,w25,r2<272000=4,o100<272000=150 i20,w25,r2,o100
+=gpt-6-cyber - d20794:i20<272000=40,w25<272000=50,r2<272000=4,o100<272000=150 d20781:i20<272000=40,w25,r2<272000=4,o100<272000=150 i20,w25,r2,o100
 =gpt-6-luna|=gpt-6-luna-####-##-## 1050000 i0.1<272000=0.2,w0.125<272000=0.25,r0.01<272000=0.02,o0.5<272000=0.75,+2
+=gpt-6-luna-healthcare - i0.1<272000=0.2,w0.125<272000=0.25,r0.01<272000=0.02,o0.5<272000=0.75
 =gpt-6-rosalind - d20781:i10<272000=20,w12.5<272000=25,r1<272000=2,o50<272000=75 i15<272000=30,w18.75<272000=37.5,r1.5<272000=3,o75<272000=112.5
 =gpt-6-sol|=gpt-6-sol-####-##-## 1050000 i2<272000=4,w2.5<272000=5,r0.2<272000=0.4,o10<272000=15,+2
 =gpt-6.1-sol|=gpt-6.1-sol-####-##-## 1050000 i2<272000=4,w2.5<272000=5,r0.1<272000=0.2,o10<272000=15,+2
 =gpt-6.1-sol-healthcare - i2<272000=4,r0.1<272000=0.2,o10<272000=15
 =gpt-6.1-terra|=gpt-6.1-terra-####-##-## 1050000 i1<272000=2,w1.25<272000=2.5,r0.05<272000=0.1,o5<272000=7.5,+2
+=gpt-6.1-terra-healthcare - i1<272000=2,w1.25<272000=2.5,r0.05<272000=0.1,o5<272000=7.5
 =gpt-6.2-astra|=gpt-6.2-astra-####-##-## 1050000 i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60,+2
 =gpt-6.2-astra-healthcare - i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60
 =gpt-6.2-astra-law - i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60
+=gpt-6.2-cyber - i40<272000=80,w50<272000=100,r2<272000=4,o200<272000=300
 =gpt-6.2-sol|=gpt-6.2-sol-####-##-## 1050000 i2<272000=4,w2.5<272000=5,r0.1<272000=0.2,o10<272000=15,+2
 =gpt-6.2-sol-healthcare - i2<272000=4,w2.5<272000=5,r0.1<272000=0.2,o10<272000=15
 =gpt-6.3-astra|=gpt-6.3-astra-####-##-##|=gpt-6.3-astra-######## 1050000 i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60,+2
+=gpt-6.3-astra-healthcare - i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60
+=gpt-6.3-astra-law - i8<272000=16,w10<272000=20,r0.4<272000=0.8,o40<272000=60
 =gpt-audio|=gpt-audio-2025-08-28|=gpt-audio-1.5 128000 i2.5,o10,+2
 =gpt-audio-mini|=gpt-audio-mini-2025-10-06|=gpt-audio-mini-2025-12-15 128000 i0.6,o2.4,+2
 =gpt-chat-latest|=chat-latest - i5,r0.5,o30
@@ -570,6 +596,7 @@ $gemini-2.0-flash|*gemini-2.0-flash-0|*gemini-2.0-flash-exp|*gemini-2.0-flash-th
 =perplexity/deepseek-v4-pro-0813 - i1.32,r0.044,o3.96
 =perplexity/glm-5.3 - i1.4,r0.26,o4.4
 =perplexity/glm-5.3-flash - i0.15,r0.03,o0.5
+=perplexity/hydra-1-flash - i0.15,r0.03,o0.5
 =perplexity/kimi-k3 - i3,r0.3,o15
 =perplexity/nemotron-3.5-super-120b-a12b - i0.2,r0.04,o0.5
 =perplexity/sonar - i0.25,r0.0625,o2.5,+1

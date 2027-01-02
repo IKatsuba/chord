@@ -82,7 +82,7 @@
     "core/currency_signs.blood": { "notice": "d2d5742383726694cf0ed03b06db0e3c04b1026ccba1213628fdccafd060e39f" },
     "core/ignore.blood": { "notice": "8e4c0a6ed39cf8c762d31a48bc2cd2d54f8b204ef2000b18f308cbcb607a89da" },
     "core/json.blood": { "notice": "e1024dfda3f12446532d8b828d6f483e29897485f54c5c0e4a3ac8db5a11262b" },
-    "core/price_data.blood": { "notice": "6089bad3f13525986bff3b678771c4303037c0f9494bfceaa087e5c6b1eb864f" },
+    "core/price_data.blood": { "notice": "eaadcac4714fc3063ed5770981519ab2bc964dc131c9f76ba7fea98f3c276c73" },
     "core/prices.blood": { "covered": "core/price_data.blood", "marked": "f734173c5c518b680a3164b3a94b1ab9efc6c9ba6929f073872d3ca482d72ad2" },
     "core/yaml_text.blood": { "notice": "9fea2ff0a5f6d4dc8a600e5f15fdbac092c8bd27b0ef037ea089ccbcaa33f3f4" }
   }

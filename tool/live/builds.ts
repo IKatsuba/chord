@@ -42,7 +42,6 @@ const BUILDS = [
   "7b42ae5459604d7f50f47a752c8569ff02971ae642d87aadd50234ae74e70a9c",
   // chord-fake of v0.81.0 for the site's recordings (CHD-880)
   "9df0f37189bfd1112ddc7de3e15f124cca1412b714f1579fe57edb2f5f4dfc31",
-
 ];
 /** Those that may be started at all. */
 export const builds: Record<string, string[]> = { ours: BUILDS };

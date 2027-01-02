@@ -219,8 +219,10 @@ reopens the session. `--resume <id>` first looks for chord's record file
 name without `.jsonl`, then for the agent's session id. For Claude Code,
 the latter is the id `claude --resume` takes, so it also opens a session
 chord never saw, its past as the agent replays it. ACP load and resume
-take only the agent's session id. Resuming Claude does not restore the
-previous permission mode. Choose `bypassPermissions` again if you want it.
+take only the agent's session id. Claude resumes in the permission mode of
+the last prompt unless it was `bypassPermissions` or is no longer offered.
+In either case Claude uses `permissions.defaultMode` if available, `auto`
+if the setting is absent and Auto is offered, and `default` otherwise.
 
 `--resume` (`-r`) takes one id, or none for the picker. Repeating the
 option prints CLI help and a parse error, then exits 2 before any agent
@@ -1585,11 +1587,12 @@ command reports name the picked agent's runtime, including while it starts,
 stops or fails to start.
 `send_message` from main reaches its open long-lived children and team
 leads; from an ordinary child, its parent alone. Teams' recipients are
-described below. `list_sessions` lists main's children. `@@` completes
-recipients' names without sending a message. A message to a working
-Claude, Codex or Kimi Code session goes into its running turn
-through ACP's `_session/steering`, drawn among its calls. Claude waits for
-the tool calls open when the message arrived to end, so steering does not
+described below. Each message is a turn of the recipient's, as many as they
+trade; `list_sessions` gives the main session's children. `@@` completes
+these recipients' names in the prompt without sending them a message. A
+message to a working Claude, Codex or Kimi Code session goes into its running
+turn through ACP's `_session/steering`, drawn among its calls. Claude waits
+for the tool calls open when the message arrived to end, so steering does not
 cut them off; calls opened later can still be running when it goes in.
 In the recipient's view, each held message waits above the prompt as
 `← from @main · after the running calls: …`, in arrival order, until it
@@ -1985,11 +1988,11 @@ not take HTTP or is set to take no MCP servers. `-p` gets no such server.
 
 Models, efforts and modes are set per agent because their ids are the
 agent's own: `/model`, `/effort`, `/config` and shift+tab show what it offers;
-`chord agents` lists the names. Set `agents.claude.permissionMode` in chord
-or pass `--permission-mode`. Otherwise Claude uses its `permissions.defaultMode`.
-Without it, new sessions open in Auto and resumed sessions use `auto` or
-`default`. In Auto, Claude decides permissions. Choose an effort the starting
-model offers. New sessions send named model, effort and mode as initial options
+`chord agents` lists the names. Claude opens in Auto, where Claude decides
+permissions. To start in another mode, set `agents.claude.permissionMode`
+in chord's settings, pass `--permission-mode`, or set Claude's own
+`permissions.defaultMode`. An effort is one the model the session starts
+on offers. New sessions send named model, effort and mode as initial options
 where supported (currently Claude), then check what the agent took; other
 agents, load and resume use changes after opening. Forks keep their source's
 values. An optional value the agent overrides stays as it chose; a required

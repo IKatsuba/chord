@@ -35,6 +35,15 @@ priv fn is_work(kind: str) -> bool {
     }
 }
 
+/// What a command writes into its terminal, and its end. Claude's adapter goes on with these while a command runs in the background, long
+/// after the call itself was over: the command is at work then, and not the agent.
+fn Session.is_terminal_only(s: Session, kind: str, update: std.json.DocNode) -> bool {
+    if !s.is_claude || kind != "tool_call_update" { return false }
+    let .Some(meta) = update.get("_meta") else { return false }
+    if !["terminal_output", "terminal_output_delta", "terminal_exit"].any({ key => meta.get(key).is_some() }) { return false }
+    !["status", "content", "rawInput", "rawOutput"].any({ key => update.get(key).is_some() })
+}
+
 /// An update of the session's own, under the turn or the cycle it belongs to.
 fn Session.heard_own(mut s: Session, kind: str, update: std.json.DocNode, now: Now, mut out: Vec<Act>) {
     // Silent since the last turn ended: what comes now is not its tail.
@@ -43,15 +52,17 @@ fn Session.heard_own(mut s: Session, kind: str, update: std.json.DocNode, now: N
     let is_unasked = s.opens_unasked(kind, update)
     // Only Claude's adapter reports a prompt from elsewhere, and it never echoes chord's own.
     let is_remote = s.is_claude && kind == "user_message_chunk"
-    s.heard_at = .Some(now.ms)
+    let is_from_terminal = s.is_terminal_only(kind, update)
+    if !is_from_terminal { s.heard_at = .Some(now.ms) }
+    let works = is_work(kind) && !is_from_terminal
     // The transcript cannot read it either: a cycle for it would hold the queue with nothing to show.
     if is_remote && !has_sound_message(update) { return s.relay(s.id, update, mut out, is_unasked) }
     let takes_over = false
     if is_remote { takes_over = s.hear_remote(update, now, mut out) } else if s.cycle.is_none() && s.own.is_none() {
-        if s.owed > 0 && s.turn.is_none() && is_work(kind) {
+        if s.owed > 0 && s.turn.is_none() && works {
             s.owed -= 1
             s.open_cycle(false, now, mut out)
-        } else if s.turn.is_none() && s.quiet.is_none() && !s.is_steering() && (mark == .Start || s.is_claude && is_quiet && is_work(kind)) { s.open_cycle(false, now, mut out) }
+        } else if s.turn.is_none() && s.quiet.is_none() && !s.is_steering() && (mark == .Start || s.is_claude && is_quiet && works) { s.open_cycle(false, now, mut out) }
     }
     // After the turn that it begins.
     s.relay(s.id, update, mut out, is_unasked)

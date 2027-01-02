@@ -6,7 +6,7 @@
 
  ⏺ claude did not start: Authentication required
    ⎿  claude reports Claude Max · person@example.com · Example.
-      chord ran @agentclientprotocol/claude-agent-acp@0.119.1, the version this chord pins.
+      chord ran @agentclientprotocol/claude-agent-acp@0.120.1, the version this chord pins.
       claude offers these sign-ins:
         Log in with the browser · Opens a page to sign in
         API key

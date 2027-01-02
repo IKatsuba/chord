@@ -79,6 +79,39 @@ test "every kind of work starts one, and nothing else does (Y2)" {
     }
 }
 
+/// A piece of what a command of Claude's writes, or its end, with nothing of the call itself.
+priv fn Stage.terminal(mut t: Stage, meta: str) -> str { t.update_in("s", "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"a\",\"_meta\":{$meta}}") }
+
+test "a command in the background writes on without Claude being at work, and its own cycle still starts (Y2)" {
+    let t = claude()
+    for meta in ["\"terminal_output_delta\":{\"terminal_id\":\"a\",\"data\":\"1\"}", "\"terminal_output\":{\"terminal_id\":\"a\",\"data\":\"12\"}", "\"terminal_exit\":{\"terminal_id\":\"a\",\"exit_code\":null,\"signal\":null}"] {
+        t.ms += 1000
+        let _ = t.terminal(meta)
+        assert t.s.transcript.turn is .Idle
+    }
+    // Not even a moment ago: what it writes is no tail of the turn.
+    let _ = t.chunk("new")
+    assert t.drawn().ends_with("cycle-1 new | running cycle-1")
+}
+
+test "what comes with the call's own status is Claude's work (Y2)" {
+    let t = claude()
+    let _ = t.update_in("s", "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"a\",\"status\":\"completed\",\"_meta\":{\"terminal_output\":{\"terminal_id\":\"a\",\"data\":\"1\"}}}")
+    assert t.s.transcript.turn is .Running { .. }
+}
+
+test "a command in the background does not hold up what waits for quiet" {
+    let t = ready_as(CLAUDE)
+    let _ = t.send("go")
+    let _ = t.stops(2, "end_turn")
+    let heard = t.s.heard_at
+    t.ms += 500
+    let _ = t.terminal("\"terminal_output_delta\":{\"terminal_id\":\"a\",\"data\":\"1\"}")
+    assert t.s.heard_at == heard
+    let _ = t.chunk("tail")
+    assert t.s.heard_at == .Some(t.ms)
+}
+
 test "work among the updates from before the session was ready starts one (Y2)" {
     let t = staged()
     let _ = t.want(.Open)

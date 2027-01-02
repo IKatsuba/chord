@@ -1,0 +1,23 @@
+namespace chord.transcript
+
+priv fn command_update(mut t: Transcript, fields: str) needs { std.test.Asserts } fails { std.json.Bad } {
+    let doc = chord.json.read("{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"a\",$fields}")?
+    assert t.apply("turn", doc.root(), Came {})
+}
+
+test "a progress message stays separate from later terminal output until completion" {
+    let t = Transcript.new()
+    for data in ["界", "🙂"] {
+        command_update(mut t, "\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"a\",\"data\":\"$data\"}}")?
+        if data == "界" {
+            command_update(mut t, "\"status\":\"in_progress\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"界 progress\"}}]")?
+        }
+    }
+    assert (if t.entries[0].body is .Tool { call } {
+        call.content.len() == 1 && call.terminals[0].screen.text() == "界🙂"
+    } else { false })
+    command_update(mut t, "\"status\":\"completed\",\"rawOutput\":{\"exit_code\":0},\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"界🙂 done\"}}]")?
+    assert (if t.entries[0].body is .Tool { call } {
+        call.content.is_empty() && call.terminals[0].screen.text() == "界🙂 done"
+    } else { false })
+}

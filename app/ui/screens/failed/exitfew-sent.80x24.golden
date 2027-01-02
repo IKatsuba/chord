@@ -5,7 +5,7 @@
  ▀▀     ? for shortcuts · /help
 
  ⏺ claude did not start: it exited with code 1 before answering initialize.
-   ⎿  chord ran @agentclientprotocol/claude-agent-acp@0.119.1, the version this
+   ⎿  chord ran @agentclientprotocol/claude-agent-acp@0.120.1, the version this
       chord pins.
       The end of its stderr:
         npm error code E404

@@ -986,7 +986,7 @@ fn Session.updated(mut s: Session, session: str, update: std.json.DocNode, now: 
     let kind = text_of(update, "sessionUpdate") ?? ""
     if session == s.id { return s.heard_own(kind, update, now, mut out) }
     s.relay(session, update, mut out, false)
-    s.heard_at = .Some(now.ms)
+    if !s.is_terminal_only(kind, update) { s.heard_at = .Some(now.ms) }
     let turn = s.stamp()
     let came = chord.transcript.Came { at: .Some(now.ms), is_asked: s.shows_wait() }
     let _ = s.transcript.apply_under(session, turn, update, came)

@@ -219,7 +219,10 @@ reopens the session. `--resume <id>` first looks for chord's record file
 name without `.jsonl`, then for the agent's session id. For Claude Code,
 the latter is the id `claude --resume` takes, so it also opens a session
 chord never saw, its past as the agent replays it. ACP load and resume
-take only the agent's session id.
+take only the agent's session id. Claude resumes in the permission mode of
+the last prompt unless it was `bypassPermissions` or is no longer offered.
+In either case Claude uses `permissions.defaultMode` if available, `auto`
+if the setting is absent and Auto is offered, and `default` otherwise.
 
 `--resume` (`-r`) takes one id, or none for the picker. Repeating the
 option prints CLI help and a parse error, then exits 2 before any agent
@@ -494,6 +497,8 @@ paths under home use `~`, and other paths stay absolute. The wire and
 records keep absolute paths. Read shows its
 first three source lines, each wrapped, then `… +N lines (ctrl+o to expand)`;
 ctrl+o shows the rest. Terminal output keeps its last three lines, wrapped.
+A background command shows output as it runs, even when Claude is idle.
+When Codex sends the full output at the end, it replaces the partial output.
 When a call has no content of its own, its `rawOutput` supplies the result:
 a string as text; an object's string `stdout`, `stderr`, `output` and
 `result` fields in that order; anything else as indented JSON. On an object
@@ -667,7 +672,9 @@ model's price, with `cost_estimated: true` beside it; `/cost` says
 `(chord's estimate)` after such a cost, and a context window chord took from
 the model's data is marked `~` on the status line.
 Except for dirac, `/cost` totals the session's earlier turns from its record
-and this window, each turn counted once. Older records show
+and this window, each turn counted once. On resuming Claude, the first turn
+counts only the increase over the saved cost. A lower total counts in full.
+Older records show
 `Before <date>: $… as last reported`; turns whose spend could not be counted
 from cost or tokens show
 `Not counted: N turns`. The order is `Total cost`, `Before`, `Not counted`,
@@ -1583,9 +1590,9 @@ leads; from an ordinary child, its parent alone. Teams' recipients are
 described below. Each message is a turn of the recipient's, as many as they
 trade; `list_sessions` gives the main session's children. `@@` completes
 these recipients' names in the prompt without sending them a message. A
-message to a working Claude or Codex session goes into its running turn
-through ACP's `_session/steering`, drawn among its calls. Claude waits for
-the tool calls open when the message arrived to end, so steering does not
+message to a working Claude, Codex or Kimi Code session goes into its running
+turn through ACP's `_session/steering`, drawn among its calls. Claude waits
+for the tool calls open when the message arrived to end, so steering does not
 cut them off; calls opened later can still be running when it goes in.
 In the recipient's view, each held message waits above the prompt as
 `← from @main · after the running calls: …`, in arrival order, until it

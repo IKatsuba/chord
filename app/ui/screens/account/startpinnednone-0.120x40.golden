@@ -5,7 +5,7 @@
  ▀▀     ? for shortcuts · /help
 
  ⏺ claude did not start: Authentication required
-   ⎿  chord ran @agentclientprotocol/claude-agent-acp@0.119.1, the version this chord pins.
+   ⎿  chord ran @agentclientprotocol/claude-agent-acp@0.120.1, the version this chord pins.
       chord does not sign agents in. Sign in with claude's own CLI in a terminal, or set its API key where it offers
       one.
 

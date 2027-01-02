@@ -85,29 +85,29 @@ err chord: /root/work/.chord/settings.json: "offeredAgents" is read only from ~/
 err 
 out auggie              Auggie CLI           npx                    AUGMENT_DISABLE_AUTO_UPDATE=1 npx -y @augmentcode/auggie@1.3.1 --acp
 out bob                 Bob                  npx                    npx -y @ibm/bob@2.2.0 acp
-out claude              Claude Agent         npx                    npx -y @agentclientprotocol/claude-agent-acp@0.119.1
+out claude              Claude Agent         npx                    npx -y @agentclientprotocol/claude-agent-acp@0.120.1
 out cline               Cline                npx                    npx -y cline@3.0.77 --acp
-out codebuddy-code      Codebuddy Code       npx                    npx -y @tencent-ai/codebuddy-code@2.191.3 --acp
+out codebuddy-code      Codebuddy Code       npx                    npx -y @tencent-ai/codebuddy-code@2.193.0 --acp
 out codex               Codex                settings               'my agent' '' "it's" 'a"b' c:\= c\:x \$HOME 'it'"'"'s!' 'back\slash' \~/x é漢字 \[31mred
 out cursor-cloud        Cursor Cloud Agents  npx                    npx -y @chorded/cursor-cloud-acp@0.2.0
-out deepagents          DeepAgents           npx                    npx -y deepagents-acp@0.1.47
+out deepagents          DeepAgents           npx                    npx -y deepagents-acp@0.1.48
 out dimcode             DimCode              npx                    npx -y dimcode@0.5.50 acp
-out dirac               Dirac                npx                    npx -y dirac-cli@0.6.7 --acp
-out factory-droid       Factory Droid        npx                    DROID_DISABLE_AUTO_UPDATE=true FACTORY_DROID_AUTO_UPDATE_ENABLED=false npx -y droid@1.39.0 exec --output-format acp-daemon
-out fast-agent          fast-agent           uvx                    FAST_AGENT_MODEL=codexplan uvx fast-agent-acp@0.11.2 -x
+out dirac               Dirac                npx                    npx -y dirac-cli@0.6.9 --acp
+out factory-droid       Factory Droid        npx                    DROID_DISABLE_AUTO_UPDATE=true FACTORY_DROID_AUTO_UPDATE_ENABLED=false npx -y droid@1.44.1 exec --output-format acp-daemon
+out fast-agent          fast-agent           uvx                    FAST_AGENT_MODEL=codexplan uvx fast-agent-acp@0.11.10 -x
 out gemini              Gemini CLI           npx                    npx -y @google/gemini-cli@0.74.1 --acp
 out github-copilot-cli  GitHub Copilot       npx                    npx -y @github/copilot@1.0.129 --acp
 out glm-acp-agent       GLM Agent            npx                    npx -y glm-acp-agent@1.21.1
-out grok-build          Grok Build           npx                    npx -y @xai-official/grok@1.0.116 agent stdio
-out kilo                Kilo                 npx                    npx -y @kilocode/cli@7.10.0 acp
-out kimi                Kimi Code            npx                    npx -y @moonshot-ai/kimi-code@2.10.2 acp
-out minimax-code        MiniMax Code         npx                    npx -y @minimax-ai/code-acp@0.9.2 acp
+out grok-build          Grok Build           npx                    npx -y @xai-official/grok@1.0.122 agent stdio
+out kilo                Kilo                 npx                    npx -y @kilocode/cli@7.11.5 acp
+out kimi                Kimi Code            npx                    npx -y @moonshot-ai/kimi-code@2.12.0 acp
+out minimax-code        MiniMax Code         npx                    npx -y @minimax-ai/code-acp@0.9.4 acp
 out minion-code         Minion Code          uvx                    uvx minion-code@0.1.45 acp
-out nova                Nova                 npx                    npx -y @compass-ai/nova@1.1.71 acp
+out nova                Nova                 npx                    npx -y @compass-ai/nova@1.1.72 acp
 out pi-acp              pi ACP               npx                    npx -y pi-acp@0.0.36
-out qoder               Qoder CLI            npx                    npx -y @qoder-ai/qodercli@1.2.2 --acp
-out qwen-code           Qwen Code            npx                    npx -y @qwen-code/qwen-code@0.31.0 --acp
-out sigit               siGit Code           npx                    npx -y @smbcloud/sigit@1.7.12
+out qoder               Qoder CLI            npx                    npx -y @qoder-ai/qodercli@1.2.9 --acp
+out qwen-code           Qwen Code            npx                    npx -y @qwen-code/qwen-code@0.36.0 --acp
+out sigit               siGit Code           npx                    npx -y @smbcloud/sigit@1.7.13
 out autohand            Autohand Code        own CLI · not on PATH  autohand --acp
 out cursor              Cursor               own CLI · found        agent acp
 out devin               Devin                own CLI · not on PATH  devin acp
@@ -196,34 +196,34 @@ out bob                 Bob                  npx                    npx -y
 out                                                                 @ibm/bob@2.2.0 acp
 out claude              Claude Agent         npx                    npx -y @agentclientp
 out                                                                 rotocol/claude-agent
-out                                                                 -acp@0.119.1
+out                                                                 -acp@0.120.1
 out cline               Cline                npx                    npx -y cline@3.0.77
 out                                                                 --acp
 out codebuddy-code      Codebuddy Code       npx                    npx -y
 out                                                                 @tencent-ai/codebudd
-out                                                                 y-code@2.191.3 --acp
+out                                                                 y-code@2.193.0 --acp
 out codex               Codex                npx                    npx -y
 out                                                                 @agentclientprotocol
-out                                                                 /codex-acp@2.16.1
+out                                                                 /codex-acp@2.18.0
 out cursor-cloud        Cursor Cloud Agents  npx                    npx -y @chorded/curs
 out                                                                 or-cloud-acp@0.2.0
 out deepagents          DeepAgents           npx                    npx -y deepagents-ac
-out                                                                 p@0.1.47
+out                                                                 p@0.1.48
 out dimcode             DimCode              npx                    npx -y
 out                                                                 dimcode@0.5.50 acp
 out dirac               Dirac                npx                    npx -y
-out                                                                 dirac-cli@0.6.7
+out                                                                 dirac-cli@0.6.9
 out                                                                 --acp
 out factory-droid       Factory Droid        npx                    DROID_DISABLE_AUTO_U
 out                                                                 PDATE=true
 out                                                                 FACTORY_DROID_AUTO_U
 out                                                                 PDATE_ENABLED=false
-out                                                                 npx -y droid@1.39.0
+out                                                                 npx -y droid@1.44.1
 out                                                                 exec --output-format
 out                                                                 acp-daemon
 out fast-agent          fast-agent           uvx                    FAST_AGENT_MODEL=cod
 out                                                                 explan uvx fast-agen
-out                                                                 t-acp@0.11.2 -x
+out                                                                 t-acp@0.11.10 -x
 out gemini              Gemini CLI           npx                    npx -y @google/gemin
 out                                                                 i-cli@0.74.1 --acp
 out github-copilot-cli  GitHub Copilot       npx                    npx -y @github/copil
@@ -231,27 +231,27 @@ out                                                                 ot@1.0.129 -
 out glm-acp-agent       GLM Agent            npx                    npx -y
 out                                                                 glm-acp-agent@1.21.1
 out grok-build          Grok Build           npx                    npx -y @xai-official
-out                                                                 /grok@1.0.116 agent
+out                                                                 /grok@1.0.122 agent
 out                                                                 stdio
 out kilo                Kilo                 npx                    npx -y
-out                                                                 @kilocode/cli@7.10.0
+out                                                                 @kilocode/cli@7.11.5
 out                                                                 acp
 out kimi                Kimi Code            npx                    npx -y @moonshot-ai/
-out                                                                 kimi-code@2.10.2 acp
+out                                                                 kimi-code@2.12.0 acp
 out minimax-code        MiniMax Code         npx                    npx -y @minimax-ai/c
-out                                                                 ode-acp@0.9.2 acp
+out                                                                 ode-acp@0.9.4 acp
 out minion-code         Minion Code          uvx                    uvx
 out                                                                 minion-code@0.1.45
 out                                                                 acp
 out nova                Nova                 npx                    npx -y @compass-ai/n
-out                                                                 ova@1.1.71 acp
+out                                                                 ova@1.1.72 acp
 out pi-acp              pi ACP               npx                    npx -y pi-acp@0.0.36
 out qoder               Qoder CLI            npx                    npx -y @qoder-ai/qod
-out                                                                 ercli@1.2.2 --acp
+out                                                                 ercli@1.2.9 --acp
 out qwen-code           Qwen Code            npx                    npx -y @qwen-code/qw
-out                                                                 en-code@0.31.0 --acp
+out                                                                 en-code@0.36.0 --acp
 out sigit               siGit Code           npx                    npx -y @smbcloud/sig
-out                                                                 it@1.7.12
+out                                                                 it@1.7.13
 out autohand            Autohand Code        own CLI · not on PATH  autohand --acp
 out cursor              Cursor               own CLI · found        agent acp
 out devin               Devin                own CLI · not on PATH  devin acp
@@ -375,7 +375,7 @@ err   error: Session looked belongs to another agent (fx).
 err 
 err 
 case 28 1
-start "fast-agent" "/root/work" ["uvx","fast-agent-acp@0.11.2","-x"] FAST_AGENT_MODEL=codexplan
+start "fast-agent" "/root/work" ["uvx","fast-agent-acp@0.11.10","-x"] FAST_AGENT_MODEL=codexplan
 resume "abc" null [] "chord fast-agent --resume abc" []
 case 29 1
 print "/root/work" ["agent","acp"] 
@@ -465,44 +465,44 @@ out auggie              Auggie CLI           npx                    AUGMENT_DISA
 out                                                                 @augmentcode/auggie@1.3.1 --acp
 out bob                 Bob                  npx                    npx -y @ibm/bob@2.2.0 acp
 out claude              Claude Agent         npx                    npx -y @agentclientprotocol/claude-a
-out                                                                 gent-acp@0.119.1
+out                                                                 gent-acp@0.120.1
 out cline               Cline                npx                    npx -y cline@3.0.77 --acp
 out codebuddy-code      Codebuddy Code       npx                    npx -y
-out                                                                 @tencent-ai/codebuddy-code@2.191.3
+out                                                                 @tencent-ai/codebuddy-code@2.193.0
 out                                                                 --acp
 out codex               Codex                settings               'my agent' '' "it's" 'a"b' c:\= c\:x
 out                                                                 \$HOME 'it'"'"'s!' 'back\slash' \~/x
 out                                                                 é漢字 \[31mred
 out cursor-cloud        Cursor Cloud Agents  npx                    npx -y
 out                                                                 @chorded/cursor-cloud-acp@0.2.0
-out deepagents          DeepAgents           npx                    npx -y deepagents-acp@0.1.47
+out deepagents          DeepAgents           npx                    npx -y deepagents-acp@0.1.48
 out dimcode             DimCode              npx                    npx -y dimcode@0.5.50 acp
-out dirac               Dirac                npx                    npx -y dirac-cli@0.6.7 --acp
+out dirac               Dirac                npx                    npx -y dirac-cli@0.6.9 --acp
 out factory-droid       Factory Droid        npx                    DROID_DISABLE_AUTO_UPDATE=true FACTO
 out                                                                 RY_DROID_AUTO_UPDATE_ENABLED=false
-out                                                                 npx -y droid@1.39.0 exec
+out                                                                 npx -y droid@1.44.1 exec
 out                                                                 --output-format acp-daemon
 out fast-agent          fast-agent           uvx                    FAST_AGENT_MODEL=codexplan uvx
-out                                                                 fast-agent-acp@0.11.2 -x
+out                                                                 fast-agent-acp@0.11.10 -x
 out gemini              Gemini CLI           npx                    npx -y @google/gemini-cli@0.74.1
 out                                                                 --acp
 out github-copilot-cli  GitHub Copilot       npx                    npx -y @github/copilot@1.0.129 --acp
 out glm-acp-agent       GLM Agent            npx                    npx -y glm-acp-agent@1.21.1
-out grok-build          Grok Build           npx                    npx -y @xai-official/grok@1.0.116
+out grok-build          Grok Build           npx                    npx -y @xai-official/grok@1.0.122
 out                                                                 agent stdio
-out kilo                Kilo                 npx                    npx -y @kilocode/cli@7.10.0 acp
-out kimi                Kimi Code            npx                    npx -y @moonshot-ai/kimi-code@2.10.2
+out kilo                Kilo                 npx                    npx -y @kilocode/cli@7.11.5 acp
+out kimi                Kimi Code            npx                    npx -y @moonshot-ai/kimi-code@2.12.0
 out                                                                 acp
-out minimax-code        MiniMax Code         npx                    npx -y @minimax-ai/code-acp@0.9.2
+out minimax-code        MiniMax Code         npx                    npx -y @minimax-ai/code-acp@0.9.4
 out                                                                 acp
 out minion-code         Minion Code          uvx                    uvx minion-code@0.1.45 acp
-out nova                Nova                 npx                    npx -y @compass-ai/nova@1.1.71 acp
+out nova                Nova                 npx                    npx -y @compass-ai/nova@1.1.72 acp
 out pi-acp              pi ACP               npx                    npx -y pi-acp@0.0.36
-out qoder               Qoder CLI            npx                    npx -y @qoder-ai/qodercli@1.2.2
+out qoder               Qoder CLI            npx                    npx -y @qoder-ai/qodercli@1.2.9
 out                                                                 --acp
-out qwen-code           Qwen Code            npx                    npx -y @qwen-code/qwen-code@0.31.0
+out qwen-code           Qwen Code            npx                    npx -y @qwen-code/qwen-code@0.36.0
 out                                                                 --acp
-out sigit               siGit Code           npx                    npx -y @smbcloud/sigit@1.7.12
+out sigit               siGit Code           npx                    npx -y @smbcloud/sigit@1.7.13
 out autohand            Autohand Code        own CLI · not on PATH  autohand --acp
 out cursor              Cursor               own CLI · found        agent acp
 out devin               Devin                own CLI · not on PATH  devin acp

@@ -2,15 +2,16 @@
 /// named as chord starts them.
 namespace chord.session
 
-/// Whether the sum an agent gives as its cost begins anew each time a session is opened, or goes on from the session's start.
+/// Whether the sum an agent gives as its cost goes on from the session's start each time the session is opened, or only where its
+/// history has the sum saved, and else begins anew.
 @derive(Copy, Eq)
-pub enum CostCount { Opening, Session }
+pub enum CostCount { Session, Saved }
 
 /// None where it is not known.
 pub fn cost_count(agent: str) -> Option<CostCount> {
     match agent {
-        // Its adapter keeps the sum with the running process, and gets none of it back on loading.
-        "claude" => .Some(.Opening),
+        // Claude Code takes the sum its transcript saved when it resumes. An older transcript has none.
+        "claude" => .Some(.Saved),
         "cursor-cloud" | "dimcode" | "dirac" | "kilo" | "opencode" => .Some(.Session),
         _ => .None,
     }

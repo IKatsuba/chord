@@ -369,7 +369,7 @@ test "run: the container is up before the version commit and the sign-in to npm,
         let why = "deno run --no-remote --no-lock -A tool/linux/box.ts cross release.main ended with 1$go_on"
         let broken = "deno run --no-remote --no-lock -A tool/linux/box.ts cross"
         let stopped = whole_run(box, "--bump minor", [(broken.clone(), failing(""))], true, Stand { container: .None, back: failing("no right") })?
-        assert stopped.why == why && done_to_docker(stopped.calls) == [UP, rm.clone()] && stopped.err.ends_with("; by hand: docker rm -f $BOX\n")
+        assert stopped.why == why && done_to_docker(stopped.calls) == [UP, rm.clone()] && stopped.err.ends_with("; by hand: docker rm -f made\n")
         let up = stopped.calls.find_index({ call => words_of(call) == UP }) ?? 1000
         assert up < (stopped.calls.find_index({ call => is_act(call) }) ?? 0) && !std.sys.Fs.exists("$box/chord/.git/$LOCK")?
         // Gone on with, where it stood stopped; and where `up` itself fails.

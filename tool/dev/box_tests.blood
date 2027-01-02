@@ -115,11 +115,20 @@ test "box: an up that fails is put back too, and a container that is not the run
             let got = boxed([.Build], stand)?
             assert got.why == "$UP ended with 1" && got.err == "" && done_to_docker(got.calls) == want
         }
+        // One with the very label that took the place of the run's own.
+        let replaced = boxed([.Build], Stand { container: .None, later: .Some(Standing { id: "c1" }) })?
+        assert replaced.why == "" && replaced.err == "" && done_to_docker(replaced.calls) == [UP]
         // What cannot be put back is told, with the way to do it by hand, and is no end of the run.
         let stuck = boxed([.Build], Stand { container: .None, back: failing("no right\n") })?
-        assert stuck.why == "" && stuck.err == "release: the Linux container $BOX may still be there as this run left it: docker rm -f made ended with 1: no right; by hand: docker rm -f $BOX\n"
+        assert stuck.why == "" && stuck.err == "release: the Linux container $BOX may still be there as this run left it: docker rm -f made ended with 1: no right; by hand: docker rm -f made\n"
         let held = boxed([.Build], Stand { container: .Some(Standing { is_running: false }), back: failing("no right\n") })?
-        assert held.why == "" && held.err.ends_with("; by hand: docker stop $BOX\n")
+        assert held.why == "" && held.err.ends_with("; by hand: docker stop c0\n")
+        // Where its id was never seen no command is given that could hit another.
+        provide { Saying(""), Recorder, std.sys.Stdio.Capture } {
+            let owed = Owed.Remove { id: "" }
+            box_back(mut owed)
+            assert std.sys.Stdio.Capture.stderr_text()? == "release: the Linux container $BOX may still be there as this run left it: docker does not say how the container $BOX stands; docker container inspect $BOX says whether it is there and when it was made\n" && done_to_docker(Calls.all()).is_empty()
+        }
         // An answer that says neither that there is one nor that there is none: nothing is begun on it.
         provide { Saying("29.1.0\n"), Recorder, std.sys.Stdio.Capture } {
             let owed = Owed.Nothing

@@ -1,8 +1,16 @@
 /// What the project's own command line does; its entry is in tool/command.
 namespace dev
 
+/// `did`, and in a release Ctrl+C ends just what runs then: the release is refused and cleans up behind itself.
+pub fn entered(words: Vec<str>, is_mac: bool) -> u8 needs { Programs, Owners, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Signals, std.os.Libc } {
+    if words.is_empty() || words[0] != "release" { return did(words, is_mac) }
+    let watcher = std.sys.Signals.open([.Int]) catch { std.sys.IoError { kind, .. } => return told("release", "Ctrl+C cannot be watched: ${kind.message()}") }
+    defer { let _ = (try std.sys.Signals.close(move watcher)).is_ok() }
+    provide { Stoppable(watcher) } { did(words, is_mac) }
+}
+
 /// Does what the words ask for, and gives the status it leaves with. `is_mac` says that this is a Mac with Apple silicon.
-pub fn did(words: Vec<str>, is_mac: bool) -> u8 needs { Programs, Owners, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+fn did(words: Vec<str>, is_mac: bool) -> u8 needs { Programs, Owners, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     try {
         match asked(words) {
             .Help { text } => std.sys.Stdio.write_out(text)?,

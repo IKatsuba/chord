@@ -37,6 +37,7 @@ layer Mac(opt: str, broken: str): Answers {
         match call.program {
             "blood" => if last == "--version" { says("blood 0.0.29\n") } else { Answer { makes: [(last.clone(), "binary of ${call.args[5]}")] } },
             "deno" => Answer { makes: [("build/linux-${if call.args[5] == "cross" { "x64" } else { "arm64" }}/release", "binary of ${call.args[5]}")] },
+            "docker" => says("$STANDS\n"),
             "brew" => says("$opt\n"),
             "/usr/bin/which" => says("$opt/npm/bin/$last\n"),
             "codesign" => Answer { ended: Ended { err: "Executable=$last\nIdentifier=dev.katsuba.chord\n" } },
@@ -116,7 +117,9 @@ test "release: every stage starts its programs in order, and leaves the archives
         made_in(box)?
         let got = run_in(box, ALL, false, "")?
         assert got.why == ""
-        let want: Vec<str> = []
+        // The container is up before the first stage.
+        let want: Vec<str> = [line_of(call) for call in got.calls if call.program == "docker"]
+        assert want.len() == 2 && want[0].starts_with("docker version") && want[1].starts_with("docker container inspect")
         for (name, triple) in [("darwin-arm64", "aarch64-apple-darwin"), ("darwin-x64", "x86_64-apple-darwin")] {
             if name == "darwin-x64" { want.push("brew --prefix lld@21") }
             want.push("blood build release.main --db STORE --target $triple -o build/release/$name/chord")
@@ -195,15 +198,16 @@ test "release: what fails ends it, and nothing is started or packed behind it" {
         assert run_in(box, [.Pack], false, "")?.why == "build/release/darwin-arm64/chord is missing; run build first"
         let first = "blood build release.main --db"
         let got = run_in(box, ALL, false, first)?
-        assert got.why.starts_with(first) && got.why.ends_with("--target aarch64-apple-darwin -o build/release/darwin-arm64/chord ended with 1") && got.calls.len() == 1
-        assert !std.sys.Fs.exists(got.calls[0].args[3])?
-        for (broken, count) in [("codesign --force", 2u64), ("codesign --verify", 4), ("brew", 8), ("deno", 16)] {
+        assert got.why.starts_with(first) && got.why.ends_with("--target aarch64-apple-darwin -o build/release/darwin-arm64/chord ended with 1") && got.calls.len() == 3
+        assert !std.sys.Fs.exists(got.calls[2].args[3])?
+        // Behind the two questions to docker.
+        for (broken, count) in [("codesign --force", 4u64), ("codesign --verify", 6), ("brew", 10), ("deno", 18)] {
             let its = run_in(box, ALL, false, broken)?
             assert its.why.starts_with(broken) && its.why.contains(" ended with 1") && its.calls.len() == count && line_of(its.calls[count - 1]).starts_with(broken)
         }
         std.sys.write_text("$box/chord/stuck", "")?
         let left = run_in(box, ALL, false, "")?
-        assert left.calls.len() == 1 && left.why.contains("chord-store-") && left.why.ends_with(": Permission denied")
+        assert left.calls.len() == 3 && left.why.contains("chord-store-") && left.why.ends_with(": Permission denied")
         std.sys.Fs.remove_tree("$box/chord/stuck")?
         assert run_in(box, [.Build], false, "")?.why == ""
         std.sys.write_text("$box/chord/LICENSE", " \n")?

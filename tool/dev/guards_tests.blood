@@ -22,7 +22,7 @@ priv fn guarded(box: str, plan: Plan, changed: Vec<(str, Ended)>, at: Around = A
 
 priv fn whole_plan() -> Plan { Plan { version: "1.2.0", current: "1.2.0", stages: [stage for stage in STAGES] } }
 
-test "guards: a release passes them in this order, reads alone, and signs in to npm last" {
+test "guards: a release passes them in this order, reads alone, and comes to docker and the sign-in to npm last" {
     provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
         let made = std.r#test.TempDir.with_prefix("chord-guards-")?
         let given = made.path().clone()
@@ -40,9 +40,10 @@ test "guards: a release passes them in this order, reads alone, and signs in to 
         // The pins stand in the table's order, npx's and uvx's among each other.
         assert kinds.filter({ kind => !kind.ends_with(" pin") }) == [
             "git status", "free", "git remote", "git symbolic-ref", "git rev-parse", "git ls-remote", "git rev-parse", "git ls-remote", "gh auth status --hostname github.com", "gh release view v1.2.0 --repo IKatsuba/chord --json isDraft,url --jq if .isDraft then .url else \"published\" end", "which",
-            "brew --prefix lld@21", "docker container inspect --format {{.State.Running}} {{len .NetworkSettings.Networks}} chord-blood-arm64", "arch -x86_64 /usr/bin/true", "docker image inspect --format {{.Id}} chord-blood:arm64",
+            "brew --prefix lld@21", "arch -x86_64 /usr/bin/true",
             "tar --version", "which", "xcrun notarytool history --keychain-profile roost-notary",
             "codesign --force --sign Developer ID Application:  --options runtime --timestamp --identifier dev.katsuba.chord build/trial/true", "codesign --verify --strict build/trial/true", "codesign -dvv build/trial/true", "codesign -d --entitlements - --xml build/trial/true",
+            "docker version --format {{.Server.Version}}", "docker container inspect --format {{.State.Running}} {{len .NetworkSettings.Networks}} {{.Id}} {{index .Config.Labels \"chord-blood\"}} chord-blood-arm64", "docker image inspect --format {{.Id}} chord-blood:arm64",
             "npm whoami $quiet",
         ]
         let pins = chord.agents.known().filter({ agent => agent.runner is .Npx | .Uvx })
@@ -102,9 +103,7 @@ test "guards: what does not hold is refused by its name, nothing is changed by t
             ("gh release view", secret.clone(), "gh does not say whether v1.2.0 has a draft release"),
             ("gh release view", Ended { out: "https://github.com/x/SECRET/releases/1\n" }, "gh gave no address of a draft of v1.2.0"),
             ("/usr/bin/which ditto", failing(""), "ditto is not on PATH, and notarise needs it"),
-            ("docker container", Ended { out: "true 1\n" }, "the Linux container chord-blood-arm64 is not up: deno run --no-remote --no-lock -A tool/linux/box.ts up"),
-            ("docker container", failing("no such container"), "the Linux container chord-blood-arm64 is not up: deno run --no-remote --no-lock -A tool/linux/box.ts up"),
-            ("docker image", failing("no such image"), "the image chord-blood:arm64 is missing, and selftest starts the Linux binaries in it: deno run --no-remote --no-lock -A tool/linux/box.ts up"),
+            ("docker container", Ended { exit: .Signal { number: 9 }, err: "SECRET" }, "docker does not say how the container chord-blood-arm64 stands"),
             ("arch", failing("Bad CPU type"), "Rosetta is missing, and selftest starts the binary for Intel Macs: softwareupdate --install-rosetta"),
             ("tar", Ended { out: "tar (GNU tar) 1.35\n" }, "tar is not macOS's bsdtar"),
             ("/usr/bin/which npm", Ended { out: "/SECRET/bin/npm\n" }, "the npm on PATH is in no folder of npm"),

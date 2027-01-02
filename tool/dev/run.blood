@@ -36,28 +36,34 @@ priv fn build_only(chosen: Selection) needs { Programs, Reviewed, std.sys.Env, s
     let version = version_here()?
     let ci: Option<str> = .None
     if chosen.stages.contains(Stage.Quality) { if dirt()?.is_empty() { ci = .Some(commit_at("HEAD")?) } }
-    let _ = staged(chosen.stages, Work { version: version.clone(), released: version.clone(), ci, has_npm: chosen.has_npm }, .None)?
+    let owed = Owed.Nothing
+    defer box_back(mut owed)
+    box_up(chosen.stages, mut owed)?
+    let _ = staged(chosen.stages, Work { version: version.clone(), released: version.clone(), ci, has_npm: chosen.has_npm }, .None, mut owed)?
 }
 
 priv fn guarded_release(chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+    // However it ends from here on; a run that went through its stages has done it by then.
+    let owed = Owed.Nothing
+    defer box_back(mut owed)
     if read_state()? is .Some(state) {
-        if !state.is_finished() { return go_on(state, chosen)? }
+        if !state.is_finished() { return go_on(state, chosen, mut owed)? }
         say("chord ${state.version} is released")?
         // A rehearsal leaves even that as it is.
         if !chosen.is_dry { clear_state()? }
     }
-    begin(chosen)?
+    begin(chosen, mut owed)?
 }
 
 /// A new release, or the rehearsal of one.
-priv fn begin(chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+priv fn begin(chosen: Selection, mut owed: Owed) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let current = version_here()?
     let version = next_version(current, chosen.bump, chosen.channel)?
     let name = "chord $version${if chosen.is_dry { ", dry run" } else { "" }}"
     if version != current && !chosen.stages.contains(Stage.Build) { fail Refused { why: "a new version needs the build stage: $version is not $VERSION_FILE's $current" } }
     needs_met(version, chosen.stages) { _ => false }?
     say("$name: checking before anything begins")?
-    preflight(Plan { version: version.clone(), current: current.clone(), stages: chosen.stages.clone(), is_dry: chosen.is_dry })?
+    preflight(Plan { version: version.clone(), current: current.clone(), stages: chosen.stages.clone(), is_dry: chosen.is_dry }, mut owed)?
     say("$name: every check passed")?
     let head = commit_at("HEAD")?
     let channel = channel_in(version)?
@@ -67,18 +73,18 @@ priv fn begin(chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sy
             would("commit ${version_words(version)} and push it to origin $branch")?
             say("dry run: the tree stays at $current, so what is built here says $current")?
         }
-        let _ = staged(chosen.stages, Work { version: current, released: version.clone(), ci: .Some(head), is_dry: true }, .None)?
+        let _ = staged(chosen.stages, Work { version: current, released: version.clone(), ci: .Some(head), is_dry: true }, .None, mut owed)?
         return say("dry run: chord $version is not published; only build/ has changed")?
     }
     let commit: Option<VersionCommit> = if version == current { .None } else { .Some(VersionCommit { step: .Pending }) }
     let state = State { version: version.clone(), channel, branch, base: head.clone(), built: head, commit }
     write_state(state)?
     version_out(mut state, true)?
-    go_through(state, chosen.stages)?
+    go_through(state, chosen.stages, mut owed)?
 }
 
 /// Does what is left of the state's release.
-priv fn go_on(state: State, chosen: Selection) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+priv fn go_on(state: State, chosen: Selection, mut owed: Owed) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let left = left_of(state, chosen)?
     say("going on with chord ${state.version}: ${state.progress()}")?
     let known = settled(state, commit_found(state)?)
@@ -88,22 +94,22 @@ priv fn go_on(state: State, chosen: Selection) needs { Programs, Reviewed, std.s
     let is_pushed = if known.commit is .Some(commit) { commit.step == Step.Pushed } else { false }
     // Nothing of it is out and nothing of it stays: all of it may be built from another commit, after a merge, say.
     let may_rebuild = chosen.is_named && chosen.stages[0] == Stage.Install && !STAGES.any({ stage => state.is_done(stage) && !has_stage(left.cleared, stage) }) && !is_pushed && state.npm.is_empty() && state.tag.is_none()
-    guard_resumed(known, left, may_rebuild)?
+    guard_resumed(known, left, may_rebuild, mut owed)?
     say("chord ${state.version}: every check passed")?
     let now = state.clone()
     version_out(mut now, has_stage(left.stages, .Publish))?
     if may_rebuild { now.built = commit_at("HEAD")? }
     for stage in left.cleared { let _ = now.stages.shift_remove(stage.word()) }
     write_state(now)?
-    go_through(now, left.stages)?
+    go_through(now, left.stages, mut owed)?
 }
 
 /// Runs these stages of the state's release, and says at the end what is left for the person.
-priv fn go_through(state: State, stages: [Stage]) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+priv fn go_through(state: State, stages: [Stage], mut owed: Owed) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let version = state.version.clone()
     // The version commit has only the version in it, and CI saw the one before.
     let ci = if state.commit is .Some(commit) { if commit.sha == state.built { state.base.clone() } else { state.built.clone() } } else { state.built.clone() }
-    let kept = staged(stages, Work { version: version.clone(), released: version.clone(), ci: .Some(ci) }, .Some(state.clone()))?
+    let kept = staged(stages, Work { version: version.clone(), released: version.clone(), ci: .Some(ci) }, .Some(state.clone()), mut owed)?
     if !has_stage(stages, .Publish) { return say("chord $version is not published: $GO_ON goes on")? }
     let has_formula = if kept is .Some(its) { its.is_done(.Formula) } else { false }
     let url = if kept is .Some(its) { if its.draft is .Some(draft) { draft.url.clone() } else { "" } } else { "" }
@@ -115,8 +121,9 @@ priv fn go_through(state: State, stages: [Stage]) needs { Programs, Reviewed, st
     say(version)?
 }
 
-/// Runs the stages in their order, each recorded once it is done where there is a state, and gives that as it is then.
-priv fn staged(stages: [Stage], work: Work, state: Option<State>) -> Option<State> needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+/// Runs the stages in their order, each recorded once it is done where there is a state, and gives that as it is then. Behind the last
+/// the container is put back, ahead of the closing words.
+priv fn staged(stages: [Stage], work: Work, state: Option<State>, mut owed: Owed) -> Option<State> needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let kept = state.clone()
     for i in 0..stages.len() {
         let stage = stages[i]
@@ -141,6 +148,7 @@ priv fn staged(stages: [Stage], work: Work, state: Option<State>) -> Option<Stat
         }
         say("==> ${stage.word()} done")?
     }
+    box_back(mut owed)
     kept
 }
 

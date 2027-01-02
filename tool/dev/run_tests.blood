@@ -31,9 +31,9 @@ layer Whole(box: str, changed: Vec<(str, Ended)>): Answers needs { std.sys.Fs, s
 }
 
 /// What this line does in the clone of `box`, with these answers changed and a person at the terminal or none.
-priv fn whole_run(box: str, words: str, changed: Vec<(str, Ended)> = [], is_there: bool = true) -> Went needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys, std.os.Libc } fails { std.Malformed } {
+priv fn whole_run(box: str, words: str, changed: Vec<(str, Ended)> = [], is_there: bool = true, stand: Stand = Stand {}) -> Went needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.ProcSys, std.os.Libc } fails { std.Malformed } {
     let patch = std.sys.EnvPatch.new().set("GH_REPO", "")?.set("GH_HOST", "")?.set("TMPDIR", "$box/tmp")?.set("BLOOD_JOBS", "8")?
-    provide { std.sys.Env = std.sys.Env.Overlay(patch), Whole(box, changed.clone()) } { provide { std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, At(is_there), Recorder, Known(node_sum(), npm_sum()) } {
+    provide { std.sys.Env = std.sys.Env.Overlay(patch), Whole(box, changed.clone()) } { provide { Docker(stand) } { provide { std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, At(is_there), Recorder, Known(node_sum(), npm_sum()) } {
         let why = try {
             match asked("release chord $words".trim().split(" ")) {
                 .Release { chosen } => release(chosen)?,
@@ -46,7 +46,7 @@ priv fn whole_run(box: str, words: str, changed: Vec<(str, Ended)> = [], is_ther
             std.sys.IoError { kind, path } => "$path: ${kind.message()}",
         }
         Went { why, calls: Calls.all(), out: std.sys.Stdio.Capture.stdout_text()?, err: std.sys.Stdio.Capture.stderr_text()? }
-    } }
+    } } }
 }
 
 /// The copy of the tree at 1.2.0, committed and on origin. Gives the commit.
@@ -340,5 +340,53 @@ test "run: a stage that would lack another's work is refused before anything beg
             let got = whole_run(box, words)?
             assert got.why == want && got.out == "" && is_released(box)? && [words_of(call) for call in got.calls] == ["git rev-parse --git-common-dir"]
         }
+    }
+}
+
+test "run: the container is up before the version commit and the sign-in to npm, and is put back however the run ends" {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        let made = std.r#test.TempDir.with_prefix("chord-run-")?
+        let given = made.path().clone()
+        defer std.r#test.TempDir.close_quiet(move made)
+        let box = std.sys.Fs.resolve(given)?
+        tree_in(box)?
+        noted("$box/npm.txt", "x/chorded-chord-1.2.0.tgz")
+        let (none, rm) = (Stand { container: .None }, "docker rm -f made")
+        let go_on = "\nrelease: $GO_ON goes on; $ABANDON"
+        // A check ahead of it that fails, and the one behind it.
+        let early = whole_run(box, "--bump minor", [("xcrun notarytool history", failing(""))], true, none)?
+        assert early.why.starts_with("`xcrun notarytool history") && !early.calls.any({ call => call.program == "docker" })
+        let unsigned = whole_run(box, "--bump minor", [("npm whoami", failing("")), ("npm login", failing(""))], true, none)?
+        assert unsigned.why == "npm login did not complete; release stopped" && done_to_docker(unsigned.calls) == [UP, rm.clone()] && is_released(box)?
+        let login = unsigned.calls.find_index({ call => words_of(call) == "npm login" }) ?? 0
+        assert login > (unsigned.calls.find_index({ call => words_of(call) == UP }) ?? 1000)
+
+        // A rehearsal does the same, and its closing line is the last.
+        let dry = whole_run(box, "--bump minor --dry-run", [], false, none)?
+        assert dry.why == "" && done_to_docker(dry.calls) == [UP, rm.clone()] && dry.out.ends_with("==> publish done\n${REMOVING}dry run: chord 1.3.0 is not published; only build/ has changed\n")
+
+        // A stage that fails: its error is the one that is told, with the way on once, also where the container cannot be put back.
+        let why = "deno run --no-remote --no-lock -A tool/linux/box.ts cross release.main ended with 1$go_on"
+        let broken = "deno run --no-remote --no-lock -A tool/linux/box.ts cross"
+        let stopped = whole_run(box, "--bump minor", [(broken.clone(), failing(""))], true, Stand { container: .None, back: failing("no right") })?
+        assert stopped.why == why && done_to_docker(stopped.calls) == [UP, rm.clone()] && stopped.err.ends_with("; by hand: docker rm -f $BOX\n")
+        let up = stopped.calls.find_index({ call => words_of(call) == UP }) ?? 1000
+        assert up < (stopped.calls.find_index({ call => is_act(call) }) ?? 0) && !std.sys.Fs.exists("$box/chord/.git/$LOCK")?
+        // Gone on with, where it stood stopped; and where `up` itself fails.
+        let again = whole_run(box, "", [(broken, failing(""))], true, Stand { container: .Some(Standing { is_running: false }) })?
+        assert again.why == why && done_to_docker(again.calls) == [UP, "docker stop c0"] && again.err == ""
+        let half = whole_run(box, "", [], true, Stand { container: .None, up: failing("") })?
+        assert half.why == "$UP ended with 1$go_on" && done_to_docker(half.calls) == [UP, rm.clone()] && stage_lines(half.out).is_empty()
+
+        // The rest of it. What is past the build and the self-test asks docker nothing.
+        let part = whole_run(box, "--to selftest", [], true, none)?
+        assert part.why == "" && part.out.ends_with("==> selftest done\n${REMOVING}chord 1.3.0 is not published: $GO_ON goes on\n") && done_to_docker(part.calls) == [UP, rm.clone()]
+        let rest = whole_run(box, "", [], true, Stand { silent: 1000, container: .None })?
+        assert rest.why == "" && !rest.calls.any({ call => call.program == "docker" }) && rest.out.ends_with("\n1.3.0\n")
+
+        // A local run brings it up ahead of its first stage.
+        let local = whole_run(box, "--only install,build", [], true, none)?
+        assert local.why == "" && local.out.starts_with("$STARTING==> install (1 of 2)\n") && local.out.ends_with("==> build done\n$REMOVING") && done_to_docker(local.calls) == [UP, rm]
+        assert !whole_run(box, "--only notices", [], true, Stand { silent: 1000 })?.calls.any({ call => call.program == "docker" })
     }
 }

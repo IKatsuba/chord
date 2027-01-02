@@ -61,6 +61,9 @@ fn words_of(call: Call) -> str {
 
 fn failing(err: str) -> Ended { Ended { exit: .Code { code: 1 }, err: err.clone() } }
 
+/// The container of box.ts as docker tells of it while it is up.
+const STANDS: str = "true 0 c0 arm64"
+
 const SIGNED: str = "Executable=x\nIdentifier=dev.katsuba.chord\nCodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+2 location=embedded\nAuthority=Developer ID Application: Somebody (YQ8ZD2KZ3T)\nTimestamp=30 Dec 2026\nTeamIdentifier=YQ8ZD2KZ3T\n"
 
 /// Everything is in order on it, but for the calls that begin as one of `changed`. `on_npm` are the versions of chord's packages that npm has.
@@ -81,7 +84,7 @@ layer Machine(box: str, on_npm: Vec<str>, changed: Vec<(str, Ended)>): Answers n
                 says("${parts[parts.len() - 1]}\n")
             },
             "curl" => says("200"),
-            "docker" => says("true 0\n"),
+            "docker" => says("$STANDS\n"),
             "gh" => if words.starts_with("gh release view") { Answer { ended: failing("release not found\n") } } else { says("") },
             "brew" => says("$box/opt\n"),
             "/usr/bin/which" => says("$box/opt/npm/bin/$last\n"),
@@ -105,7 +108,7 @@ fn node_sum() -> str { sha256(std.bytes.of_str("npm/bin/node")) }
 /// Whether a call can change more than what is under build/.
 fn changes(call: Call) -> bool {
     let words = words_of(call)
-    let is_reading = ["git --no-optional-locks status", "git remote get-url", "git symbolic-ref --short", "git rev-parse", "git rev-list", "git ls-remote", "git show", "git diff", "git merge-base", "npm view", "npm whoami", "curl -q", "gh auth status", "gh release view", "git config --type=bool --get", "docker container inspect", "docker image inspect", "brew --prefix", "/usr/bin/which", "tar --version", "arch -x86_64 /usr/bin/true", "xcrun notarytool history", "codesign --verify", "codesign -d"].any({ start => words.starts_with(start) })
+    let is_reading = ["git --no-optional-locks status", "git remote get-url", "git symbolic-ref --short", "git rev-parse", "git rev-list", "git ls-remote", "git show", "git diff", "git merge-base", "npm view", "npm whoami", "curl -q", "gh auth status", "gh release view", "git config --type=bool --get", "docker version", "docker container inspect", "docker image inspect", "brew --prefix", "/usr/bin/which", "tar --version", "arch -x86_64 /usr/bin/true", "xcrun notarytool history", "codesign --verify", "codesign -d"].any({ start => words.starts_with(start) })
     let is_trial = call.program == "codesign" && call.args[call.args.len() - 1] == "build/trial/true"
     !is_reading && !is_trial
 }
@@ -124,10 +127,11 @@ fn judged(box: str, asked: Guards, changed: Vec<(str, Ended)>, at: Around = Arou
     let patch = std.sys.EnvPatch.new().set("GH_REPO", "")?.set("GH_HOST", "")?.set("TMPDIR", box)?
     for (name, value) in at.env { patch = (move patch).set(name, value)? }
     provide { std.sys.Env = std.sys.Env.Overlay(patch), std.sys.Fs = Within("$box/chord"), std.sys.Stdio.Capture, At(at.is_there), Machine(box, at.on_npm.clone(), changed.clone()), Recorder, Known(if at.node.is_empty() { node_sum() } else { at.node.clone() }, npm_sum()) } {
+        let owed = Owed.Nothing
         let why = try {
             match asked {
-                .Begins { plan } => preflight(plan)?,
-                .GoesOn { state, left, may_rebuild } => guard_resumed(settled(state, commit_found(state)?), left, may_rebuild)?,
+                .Begins { plan } => preflight(plan, mut owed)?,
+                .GoesOn { state, left, may_rebuild } => guard_resumed(settled(state, commit_found(state)?), left, may_rebuild, mut owed)?,
             }
             ""
         } catch {

@@ -1,0 +1,166 @@
+/// The Linux container of a run, on a docker that is played: what is started, what is left alone, and how it is put back.
+namespace dev
+
+/// A container as docker tells of it.
+struct Standing { id: str = "c0", is_running: bool = true, networks: u64 = 0, label: str = "arm64" }
+
+/// How docker stands before a run, and what comes of what a run does. Its daemon answers after so many questions in vain.
+/// An `up` that fails leaves the container half made. `later` is there in place of the container by the time it is put back.
+struct Stand { silent: u64 = 0, context: str = "orbstack", start: Ended = Ended {}, has_image: bool = true, container: Option<Standing> = .Some(Standing {}), up: Ended = Ended {}, later: Option<Standing> = .None, back: Ended = Ended {} }
+
+priv struct Now { asked: u64 = 0, has_image: bool, container: Option<Standing> }
+
+priv fn now_of(stand: Stand) -> std.sync.Shared<std.sync.Mutex<Now>> { std.sync.Shared.new_mutex<Now>(Now { has_image: stand.has_image, container: stand.container.clone() }) }
+
+/// Docker, and box.ts as far as its `up`; the rest is for the `Answers` behind it.
+layer Docker(stand: Stand): Answers needs { Answers } {
+    let now: std.sync.Shared<std.sync.Mutex<Now>> = now_of(stand)
+    fn to(call: Call) -> Answer {
+        let words = words_of(call)
+        if words == UP { return std.sync.Shared.with_mutex(now) { mut its =>
+            its.has_image = true
+            let id = if its.container is .Some(old) { old.id.clone() } else { "made" }
+            its.container = .Some(Standing { id, networks: if stand.up.is_ok() { 0 } else { 1 } })
+            Answer { ended: stand.up.clone() }
+        } }
+        if call.program == "orbctl" || words.starts_with("/usr/bin/open") { return Answer { ended: stand.start.clone() } }
+        if words.starts_with("docker version") {
+            let count = std.sync.Shared.with_mutex(now) { mut its =>
+                its.asked += 1
+                its.asked
+            }
+            return if count > stand.silent { says("29.1.0\n") } else { Answer { ended: failing("Cannot connect to the Docker daemon\n") } }
+        }
+        if words == "docker context show" { return says("${stand.context}\n") }
+        if words.starts_with("docker image inspect") { return if (std.sync.Shared.with_mutex(now) { mut its => its.has_image }) { says("sha256:0\n") } else { Answer { ended: failing("No such image\n") } } }
+        if words.starts_with("docker container inspect") {
+            let its = if call.is_cleanup && stand.later.is_some() { stand.later.clone() } else { std.sync.Shared.with_mutex(now) { mut its => its.container.clone() } }
+            let .Some(one) = its else { return Answer { ended: failing("Error response from daemon: No such container: $BOX\n") } }
+            return says("${one.is_running} ${one.networks} ${one.id} ${one.label}\n")
+        }
+        if words.starts_with("docker rm") || words.starts_with("docker stop") { return Answer { ended: stand.back.clone() } }
+        Answers.to(call)
+    }
+}
+
+const UP: str = "deno run --no-remote --no-lock -A tool/linux/box.ts up"
+const STARTING: str = "starting the Linux container chord-blood-arm64\n"
+const REMOVING: str = "removing the Linux container chord-blood-arm64, which this run started\n"
+const STOPPING: str = "stopping the Linux container chord-blood-arm64, which this run started\n"
+
+/// What a run does to docker and not just asks of it, in order.
+fn done_to_docker(calls: [Call]) -> Vec<str> { [words_of(call) for call in calls if words_of(call) == UP || call.program == "orbctl" || call.program == "/usr/bin/open" || words_of(call).starts_with("docker rm") || words_of(call).starts_with("docker stop")] }
+
+priv struct Boxed { why: str, calls: Vec<Call>, out: str, err: str }
+
+/// Brings up what these stages need, and puts it back, twice.
+priv fn boxed(stages: [Stage], stand: Stand, host: str = "") -> Boxed needs { std.sys.Env, std.sys.Fs } fails { std.Malformed, std.sys.IoError } {
+    provide { std.sys.Env = std.sys.Env.Overlay(std.sys.EnvPatch.new().set("DOCKER_HOST", host)?), std.sys.Stdio.Capture, Saying("") } { provide { Docker(stand) } { provide { Recorder } {
+        let owed = Owed.Nothing
+        let why = try {
+            box_up(stages, mut owed)?
+            ""
+        } catch { Refused { why } => why.clone(), _ => ? }
+        box_back(mut owed)
+        box_back(mut owed)
+        Boxed { why, calls: Calls.all(), out: std.sys.Stdio.Capture.stdout_text()?, err: std.sys.Stdio.Capture.stderr_text()? }
+    } } }
+}
+
+test "box: what is missing is started and put back once as it stood, and what is there is left alone" {
+    provide { std.sys.Host } {
+        let (both, rm): (Vec<Stage>, str) = ([.Build, .Selftest], "docker rm -f made")
+        let stopped = Standing { is_running: false }
+        let cases: Vec<(Vec<Stage>, Stand, Vec<str>, str)> = [
+            (both.clone(), Stand {}, [], ""),
+            (both.clone(), Stand { container: .None }, [UP, rm.clone()], "$STARTING$REMOVING"),
+            (both.clone(), Stand { container: .None, has_image: false }, [UP, rm.clone()], "$STARTING$REMOVING"),
+            (both.clone(), Stand { container: .Some(stopped.clone()) }, [UP, "docker stop c0"], "$STARTING$STOPPING"),
+            // One that runs, but whose making was cut short or whose image is gone, ran before and runs on.
+            (both.clone(), Stand { container: .Some(Standing { networks: 1 }) }, [UP], STARTING),
+            (both.clone(), Stand { has_image: false }, [UP], STARTING),
+            // The self-test needs the image alone, and a build the container alone.
+            ([.Selftest], Stand { container: .None }, [], ""),
+            ([.Selftest], Stand { container: .Some(stopped.clone()), has_image: false }, [UP, "docker stop c0"], "$STARTING$STOPPING"),
+            ([.Selftest], Stand { container: .None, has_image: false }, [UP, rm.clone()], "$STARTING$REMOVING"),
+            ([.Build], Stand { has_image: false }, [], ""),
+        ]
+        for (stages, stand, want, out) in cases {
+            let got = boxed(stages, stand)?
+            assert got.why == "" && got.err == "" && done_to_docker(got.calls) == want && got.out == out
+            for call in got.calls { if words_of(call) == UP { assert call.way == Way.Shown && (call.env ?? []).filter({ each => each.starts_with("DENO_NO_UPDATE_CHECK=") }) == ["DENO_NO_UPDATE_CHECK=1"] } }
+            // What puts it back is started after a Ctrl+C too, and no second one reaches it.
+            for call in got.calls { if words_of(call).starts_with("docker rm") || words_of(call).starts_with("docker stop") { assert call.is_cleanup && call.seconds > 0 } }
+        }
+        let none = boxed([.Install, .Quality, .Sign, .Notarise, .Notices, .Pack, .Formula, .Publish], Stand { silent: 1000, container: .None })?
+        assert none.why == "" && none.calls.is_empty()
+    }
+}
+
+test "box: an up that fails is put back too, and a container that is not the run's is not touched" {
+    provide { std.sys.Host } {
+        let (stopped, broken) = (Standing { is_running: false }, Ended { exit: .Code { code: 1 } })
+        let cases: Vec<(Stand, Vec<str>)> = [
+            (Stand { container: .None, up: broken.clone() }, [UP, "docker rm -f made"]),
+            (Stand { container: .Some(stopped.clone()), up: broken.clone() }, [UP, "docker stop c0"]),
+            (Stand { container: .Some(Standing { networks: 1 }), up: broken.clone() }, [UP]),
+            // It never started; it is another by now; it is somebody else's.
+            (Stand { container: .Some(stopped.clone()), up: broken.clone(), later: .Some(stopped.clone()) }, [UP]),
+            (Stand { container: .Some(stopped.clone()), up: broken.clone(), later: .Some(Standing { id: "c1" }) }, [UP]),
+            (Stand { container: .Some(stopped), up: broken.clone(), later: .Some(Standing { label: "" }) }, [UP]),
+            (Stand { container: .None, up: broken.clone(), later: .Some(Standing { label: "arm64-live" }) }, [UP]),
+            (Stand { container: .Some(Standing { label: "" }), up: broken }, [UP]),
+        ]
+        for (stand, want) in cases {
+            let got = boxed([.Build], stand)?
+            assert got.why == "$UP ended with 1" && got.err == "" && done_to_docker(got.calls) == want
+        }
+        // What cannot be put back is told, with the way to do it by hand, and is no end of the run.
+        let stuck = boxed([.Build], Stand { container: .None, back: failing("no right\n") })?
+        assert stuck.why == "" && stuck.err == "release: the Linux container $BOX may still be there as this run left it: docker rm -f made ended with 1: no right; by hand: docker rm -f $BOX\n"
+        let held = boxed([.Build], Stand { container: .Some(Standing { is_running: false }), back: failing("no right\n") })?
+        assert held.why == "" && held.err.ends_with("; by hand: docker stop $BOX\n")
+        // An answer that says neither that there is one nor that there is none: nothing is begun on it.
+        provide { Saying("29.1.0\n"), Recorder, std.sys.Stdio.Capture } {
+            let owed = Owed.Nothing
+            let done: Option<()> = try box_up([.Build], mut owed)
+            assert done.is_none() && owed == .Nothing && done_to_docker(Calls.all()).is_empty()
+        }
+    }
+}
+
+test "box: a Docker that does not answer is started by its context and waited for, and stays on" {
+    provide { std.sys.Host } {
+        for (context, name, start) in [("orbstack", "OrbStack", "orbctl start"), ("desktop-linux", "Docker Desktop", "/usr/bin/open -g -a Docker")] {
+            let got = boxed([.Build], Stand { silent: 3, context: context.clone(), container: .None })?
+            assert got.why == "" && got.out == "Docker does not answer; starting $name\n$STARTING$REMOVING" && done_to_docker(got.calls) == [start.clone(), UP, "docker rm -f made"]
+            assert got.calls.count({ call => call.program == "/bin/sleep" }) == 2
+            let never = boxed([.Build], Stand { silent: 1000, context: context.clone() })?
+            assert never.why == "$name was started, and Docker does not answer after two minutes: see what $name says, then run this again" && done_to_docker(never.calls) == [start.clone()]
+            assert never.calls.count({ call => call.program == "/bin/sleep" }) == 40
+            let broken = boxed([.Build], Stand { silent: 1000, context: context.clone(), start: failing("no\n") })?
+            assert broken.why == "Docker does not answer, and $name did not start ($start ended with 1: no): start it, then run this again" && !broken.calls.any({ call => call.program == "/bin/sleep" })
+        }
+        let other = boxed([.Selftest], Stand { silent: 1000, context: "colima" })?
+        assert other.why == "Docker does not answer, and a release cannot start the one of context colima: start it, then run this again" && done_to_docker(other.calls).is_empty()
+        let away = boxed([.Build], Stand { silent: 1000 }, "tcp://SECRET")?
+        assert away.why == "Docker does not answer at the address in DOCKER_HOST: start it there, or unset DOCKER_HOST" && away.calls.len() == 1
+    }
+}
+
+/// A docker whose every question hangs.
+layer Hanging: Programs needs { Programs } { fn run(call: Call) -> Ended fails { std.sys.IoError } {
+    let ended = Programs.run(call)?
+    if call.args[0] == "version" { fail std.sys.io(.TimedOut, call.program) }
+    ended
+} }
+
+test "box: a Docker that lets each question hang is asked again at once" {
+    provide { std.sys.Host } { provide { std.sys.Env = std.sys.Env.Overlay(std.sys.EnvPatch.new().set("DOCKER_HOST", "")?), std.sys.Stdio.Capture, Saying("orbstack\n"), Recorder } { provide { Hanging } {
+        let waited: Option<()> = try docker_there()
+        assert waited.is_none()
+        let calls = Calls.all()
+        assert !calls.any({ call => call.program == "/bin/sleep" }) && calls.count({ call => call.args[0] == "version" }) == 41
+        assert calls.slice(3, calls.len()).all({ call => call.seconds == 3 })
+    } } }
+}

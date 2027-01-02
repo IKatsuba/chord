@@ -42,7 +42,7 @@ priv fn is_version_written(state: State) -> bool needs { Programs, std.sys.Fs } 
 }
 
 /// The guards, for a state that is settled. `may_rebuild` is that HEAD may be another commit than the one that was built from, as all is built again.
-fn guard_resumed(state: State, left: Left, may_rebuild: bool) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
+fn guard_resumed(state: State, left: Left, may_rebuild: bool, mut owed: Owed) needs { Programs, Reviewed, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused, std.sys.IoError } {
     let name = "chord ${state.version}"
     let built = state.built
     if !is_version_written(state)? { try { clean_tree()? } catch { Refused { why } => fail against(why) } }
@@ -68,7 +68,7 @@ fn guard_resumed(state: State, left: Left, may_rebuild: bool) needs { Programs, 
         if !state.is_drafted() { gh_signed_in()? }
     }
     pins_exist()?
-    ready_for(left.stages, false)?
+    ready_for(left.stages, false, mut owed)?
 }
 
 /// Origin has HEAD, or, where HEAD is the version commit and it is not known to be pushed, the commit before it.

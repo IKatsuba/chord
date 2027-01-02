@@ -40,3 +40,26 @@ test "programs: one with a time gets its signal once it is ready, and is killed 
         assert (try Programs.run(Call { seconds: 1, ..sh("sleep 30 & echo ready; wait") })) is .Err(why) && why.kind is .TimedOut
     }
 }
+
+/// A program that presses Ctrl+C while it runs, and ends well only by the name of "done".
+layer Pressing: Programs needs { std.sys.Signals.TestControl } { fn run(call: Call) -> Ended fails { std.sys.IoError } {
+    if call.program != "calm" { std.sys.Signals.Test.inject(.Int) }
+    Ended { exit: if call.program == "cut" { .Signal { number: 2 } } else { .Code { code: 0 } } }
+} }
+
+test "programs: after Ctrl+C nothing is started but what cleans up" {
+    for (program, is_heard) in [("cut", false), ("done", true)] {
+        provide { std.sys.Signals.Test, Pressing } {
+            let watcher = std.sys.Signals.open([.Int])?
+            defer std.sys.Signals.close(move watcher)?
+            provide { Stoppable(watcher) } {
+                assert ran(Call { program: "calm" })? == Ended {}
+                // One that ended well all the same has its end told: what it did is done.
+                let got = try tried(Call { program: program.clone() })
+                assert if is_heard { got == .Ok(Ended {}) } else { got == .Err(Refused { why: "stopped by Ctrl+C" }) }
+                for _ in 0..2 { assert (try tried(Call { program: "calm" })) == .Err(Refused { why: "stopped by Ctrl+C" }) }
+                assert ran(Call { program: "calm", is_cleanup: true })? == Ended {}
+            }
+        }
+    }
+}

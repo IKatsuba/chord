@@ -1,0 +1,109 @@
+/// The Linux container of tool/linux/box.ts, for as long as a run has a use for it: what of it and of Docker is missing is started, and the container is put
+/// back as it stood. Docker itself stays on.
+namespace dev
+
+/// Where box.ts builds, for both processors, and what it makes that of.
+const BOX: str = "chord-blood-arm64"
+const BOX_IMAGE: str = "chord-blood:arm64"
+/// What box.ts labels it with, LABEL in tool/linux/machine.ts. The machine of the live scripts has another value.
+const BOX_LABEL: str = "chord-blood"
+const BOX_CPU: str = "arm64"
+
+/// What a run has to do about the container once it is through with it. One that ran before is left alone.
+@derive(Eq, Show)
+enum Owed { Nothing, Remove, Stop { id: str } }
+
+priv struct Seen { id: str, is_running: bool, has_network: bool, is_ours: bool }
+
+/// As box.ts asks of it: it runs, and has no network any more.
+priv fn Seen.is_ready(s: Seen) -> bool { s.is_ours && s.is_running && !s.has_network }
+
+@derive(Copy)
+priv enum Daemon { Yes, No, Late }
+
+/// A call of box.ts. Deno looks for no newer one of itself, and has all else of ours.
+fn box_call(words: Vec<str>) -> Call needs { std.sys.Env } {
+    let args: Vec<str> = ["run", "--no-remote", "--no-lock", "-A", "tool/linux/box.ts"]
+    args.append_cloned(words)
+    Call { program: "deno", args, env: .Some(env_with("DENO_NO_UPDATE_CHECK", "1") { _ => true }), way: .Shown }
+}
+
+/// Brings up what these stages need of it: to build, the container; for the self-test, its image alone. What is `owed` for that is known before anything is
+/// started, as `up` can fail half way.
+fn box_up(stages: [Stage], mut owed: Owed) needs { Programs, std.sys.Env, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    let (is_building, is_testing) = (has_stage(stages, .Build), has_stage(stages, .Selftest))
+    if !is_building && !is_testing { return }
+    docker_there()?
+    let stood = box_seen(false)?
+    let is_ready = if stood is .Some(it) { it.is_ready() } else { false }
+    let has_image = !is_testing || tried(Call { program: "docker", args: ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE] })?.is_ok()
+    if has_image && (is_ready || !is_building) { return }
+    say("starting the Linux container $BOX")?
+    owed = if stood is .Some(it) { if it.is_running { .Nothing } else { .Stop { id: it.id.clone() } } } else { .Remove }
+    ran(box_call(["up"]))?
+    let is_up = if box_seen(false)? is .Some(it) { it.is_ready() } else { false }
+    if !is_up { fail Refused { why: "the Linux container $BOX is not up, though tool/linux/box.ts brought it up" } }
+}
+
+/// Puts the container back, once: nothing is owed behind it. What goes wrong is told, and neither ends a good run nor hides why another ended.
+fn box_back(mut owed: Owed) needs { Programs, std.sys.Stdio } {
+    let was = std.mem.replace(mut owed, .Nothing)
+    let (verb, by_hand) = match was {
+        .Nothing => return,
+        .Remove => ("removing", "docker rm -f $BOX"),
+        .Stop { .. } => ("stopping", "docker stop $BOX"),
+    }
+    try {
+        // It is looked at again and acted on by its id: another may have its name by now.
+        let .Some(it) = box_seen(true)? else { return }
+        let args: Vec<str> = match was {
+            .Stop { id } => if it.id == id && it.is_running { ["stop", it.id.clone()] } else { return },
+            _ => ["rm", "-f", it.id.clone()],
+        }
+        if !it.is_ours { return }
+        // A stdout that is gone keeps nobody from it.
+        let _ = (try say("$verb the Linux container $BOX, which this run started")).is_ok()
+        ran(Call { program: "docker", args, seconds: 60, is_cleanup: true })?
+        ()
+    } catch { Refused { why } => std.sys.Stdio.eprintln("release: the Linux container $BOX may still be there as this run left it: $why; by hand: $by_hand") }
+}
+
+/// The container of that name, if there is one. Only docker's own word says that there is none: one that was missed would be removed at the end.
+priv fn box_seen(is_cleanup: bool) -> Option<Seen> needs { Programs } fails { Refused } {
+    let format = "{{.State.Running}} {{len .NetworkSettings.Networks}} {{.Id}} {{index .Config.Labels \"$BOX_LABEL\"}}"
+    let ended = tried(Call { program: "docker", args: ["container", "inspect", "--format", format, BOX], seconds: 60, is_cleanup })?
+    if !ended.is_ok() && std.text.lower(ended.err).contains("no such container") { return .None }
+    let parts = ended.out.trim_end().split(" ")
+    if !ended.is_ok() || parts.len() < 3 || parts[2].is_empty() { fail Refused { why: "docker does not say how the container $BOX stands" } }
+    .Some(Seen { id: parts[2].clone(), is_running: parts[0] == "true", has_network: parts[1] != "0", is_ours: parts.len() == 4 && parts[3] == BOX_CPU })
+}
+
+/// Whether Docker's daemon answers within so many seconds.
+priv fn docker_answers(seconds: u64) -> Daemon needs { Programs } fails { Refused } {
+    let call = Call { program: "docker", args: ["version", "--format", "{{.Server.Version}}"], seconds }
+    let ended = Programs.run(call) catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { return .Late } else { fail unstarted(call, kind) } }
+    if ended.is_ok() && !ended.out.trim().is_empty() { .Yes } else { .No }
+}
+
+/// Starts Docker where it does not answer and its context says what it is, and waits for it about two minutes.
+priv fn docker_there() needs { Programs, std.sys.Env, std.sys.Stdio } fails { Refused, std.sys.IoError } {
+    if docker_answers(10)? is .Yes { return }
+    // It goes before any context, and may be another machine.
+    if std.sys.Env.var_non_empty("DOCKER_HOST").is_some() { fail Refused { why: "Docker does not answer at the address in DOCKER_HOST: start it there, or unset DOCKER_HOST" } }
+    let context = said("docker", ["context", "show"])?.trim()
+    let (name, program, args): (str, str, Vec<str>) = match context {
+        "orbstack" => ("OrbStack", "orbctl", ["start"]),
+        "desktop-linux" => ("Docker Desktop", "/usr/bin/open", ["-g", "-a", "Docker"]),
+        _ => fail Refused { why: "Docker does not answer, and a release cannot start the one of context $context: start it, then run this again" },
+    }
+    say("Docker does not answer; starting $name")?
+    ran(Call { program, args, seconds: 60 }) catch { Refused { why } => fail Refused { why: "Docker does not answer, and $name did not start ($why): start it, then run this again" } }
+    for _ in 0..40 {
+        match docker_answers(3)? {
+            .Yes => return,
+            .No => pause(3)?,
+            .Late => {},
+        }
+    }
+    fail Refused { why: "$name was started, and Docker does not answer after two minutes: see what $name says, then run this again" }
+}

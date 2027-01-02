@@ -7893,3 +7893,29 @@ an answer that held a reply, and the model never sees it.
 - **The guard looks at the parents too**, as Codex starts an MCP server with
   a few variables of its environment. Only `open_agent` is refused below
   another `chord mcp`, so that the agent is told why.
+
+## CHD-877: every adapter at its latest stable release again
+
+The rule of CHD-670 (Q478) held: npm's `latest` or PyPI's `info.version`, no
+prerelease. Fifteen pins moved on 2 January 2027. grok is at 1.0.122, where the
+ACP Registry lists 1.0.124, an npm alpha. Launch words and variables stayed.
+
+- **Claude's mode after a resume is the adapter's.** claude-agent-acp 0.120.1
+  no longer resumes in `bypassPermissions`. It takes the `defaultMode` of
+  Claude's settings, or else `auto` or `default`. The record does not put the
+  old mode back: what asks for no permission is chosen anew.
+- **A background command of Claude's shows its output as it runs.** Those
+  updates are not a cycle of the agent's own, and do not keep it at work.
+- **Claude's cost after a resume goes on from the saved total**, as the Agent
+  SDK's words for `total_cost_usd` say. The first turn counts from the
+  record's last cost. A total below it has begun anew and counts from nothing.
+  An old transcript without a saved total can so have one turn counted too
+  low, if that turn alone costs as much as all before it. Forks stay as they
+  were: we found no total among what the SDK copies.
+- **Codex's text at a command's end takes the place of its terminal's output**
+  where codex-acp 2.18.0 sends both. Only the end of the command counts.
+- **codex-acp 2.18.0 still leaves out** a server it is given under a name that
+  Codex's configuration has, so the advice of CHD-876 stands.
+- **Droid's questions are not confirmed.** The text of their form cannot be
+  read in droid 1.44.1's package, as in 1.39.0's (CHD-671). Where it changed
+  they show as a plain form, which can still be answered.

@@ -6,9 +6,10 @@ struct Standing { id: str = "c0", is_running: bool = true, networks: u64 = 0, la
 
 /// How docker stands before a run, and what comes of what a run does. Its daemon answers after so many questions in vain.
 /// An `up` that fails leaves the container half made. `later` is there in place of the container by the time it is put back.
-struct Stand { silent: u64 = 0, context: str = "orbstack", start: Ended = Ended {}, has_image: bool = true, container: Option<Standing> = .Some(Standing {}), up: Ended = Ended {}, later: Option<Standing> = .None, back: Ended = Ended {} }
+/// One that `is_mute` tells of no container behind `up`.
+struct Stand { silent: u64 = 0, context: str = "orbstack", start: Ended = Ended {}, has_image: bool = true, container: Option<Standing> = .Some(Standing {}), up: Ended = Ended {}, later: Option<Standing> = .None, is_mute: bool = false, back: Ended = Ended {} }
 
-priv struct Now { asked: u64 = 0, has_image: bool, container: Option<Standing> }
+priv struct Now { asked: u64 = 0, looks: u64 = 0, has_image: bool, container: Option<Standing> }
 
 priv fn now_of(stand: Stand) -> std.sync.Shared<std.sync.Mutex<Now>> { std.sync.Shared.new_mutex<Now>(Now { has_image: stand.has_image, container: stand.container.clone() }) }
 
@@ -34,7 +35,13 @@ layer Docker(stand: Stand): Answers needs { Answers } {
         if words == "docker context show" { return says("${stand.context}\n") }
         if words.starts_with("docker image inspect") { return if (std.sync.Shared.with_mutex(now) { mut its => its.has_image }) { says("sha256:0\n") } else { Answer { ended: failing("No such image\n") } } }
         if words.starts_with("docker container inspect") {
-            let its = if call.is_cleanup && stand.later.is_some() { stand.later.clone() } else { std.sync.Shared.with_mutex(now) { mut its => its.container.clone() } }
+            // The first look of a cleanup is right behind `up`.
+            let looks = std.sync.Shared.with_mutex(now) { mut its =>
+                if call.is_cleanup { its.looks += 1 }
+                its.looks
+            }
+            if looks > 0 && stand.is_mute { return Answer { ended: failing("Cannot connect to the Docker daemon\n") } }
+            let its = if looks > 1 && stand.later.is_some() { stand.later.clone() } else { std.sync.Shared.with_mutex(now) { mut its => its.container.clone() } }
             let .Some(one) = its else { return Answer { ended: failing("Error response from daemon: No such container: $BOX\n") } }
             return says("${one.is_running} ${one.networks} ${one.id} ${one.label}\n")
         }
@@ -123,12 +130,10 @@ test "box: an up that fails is put back too, and a container that is not the run
         assert stuck.why == "" && stuck.err == "release: the Linux container $BOX may still be there as this run left it: docker rm -f made ended with 1: no right; by hand: docker rm -f made\n"
         let held = boxed([.Build], Stand { container: .Some(Standing { is_running: false }), back: failing("no right\n") })?
         assert held.why == "" && held.err.ends_with("; by hand: docker stop c0\n")
-        // Where its id was never seen no command is given that could hit another.
-        provide { Saying(""), Recorder, std.sys.Stdio.Capture } {
-            let owed = Owed.Remove { id: "" }
-            box_back(mut owed)
-            assert std.sys.Stdio.Capture.stderr_text()? == "release: the Linux container $BOX may still be there as this run left it: docker does not say how the container $BOX stands; docker container inspect $BOX says whether it is there and when it was made\n" && done_to_docker(Calls.all()).is_empty()
-        }
+        // Docker went away under an `up` that failed: that is what is told, and nothing is removed by its name.
+        let gone = boxed([.Build], Stand { container: .None, up: failing(""), is_mute: true })?
+        assert gone.why == "$UP ended with 1" && done_to_docker(gone.calls) == [UP]
+        assert gone.err == "release: the Linux container $BOX may be there still, and docker did not tell its id: docker container inspect $BOX says when it was made; by hand: docker rm -f and that id\n"
         // An answer that says neither that there is one nor that there is none: nothing is begun on it.
         provide { Saying("29.1.0\n"), Recorder, std.sys.Stdio.Capture } {
             let owed = Owed.Nothing

@@ -10,7 +10,7 @@ const BOX_LABEL: str = "chord-blood"
 const BOX_CPU: str = "arm64"
 
 /// What a run has to do about the container once it is through with it. One that ran before is left alone. The id of one to remove is
-/// empty until it was seen behind `up`: only a run that ends right there leaves it so.
+/// empty until docker tells it behind `up`, and without one nothing is removed.
 @derive(Eq, Show)
 enum Owed { Nothing, Remove { id: str }, Stop { id: str } }
 
@@ -41,10 +41,12 @@ fn box_up(stages: [Stage], mut owed: Owed) needs { Programs, std.sys.Env, std.sy
     if has_image && (is_ready || !is_building) { return }
     say("starting the Linux container $BOX")?
     owed = if stood is .Some(it) { if it.is_running { .Nothing } else { .Stop { id: it.id.clone() } } } else { .Remove { id: "" } }
-    ran(box_call(["up"]))?
-    let made = box_seen(false)?
-    if owed is .Remove { .. } { if made is .Some(it) { owed = .Remove { id: it.id.clone() } } }
-    let is_up = if made is .Some(it) { it.is_ready() } else { false }
+    let went = try ran(box_call(["up"]))
+    // Whether that went well or not, and after a Ctrl+C too: what is there now is what this run made.
+    let made = try box_seen(true)
+    if owed is .Remove { .. } { if made is .Ok(now) { owed = if now is .Some(it) { if it.is_ours { .Remove { id: it.id.clone() } } else { .Nothing } } else { .Nothing } } }
+    went?
+    let is_up = if made? is .Some(it) { it.is_ready() } else { false }
     if !is_up { fail Refused { why: "the Linux container $BOX is not up, though tool/linux/box.ts brought it up" } }
 }
 
@@ -56,18 +58,18 @@ fn box_back(mut owed: Owed) needs { Programs, std.sys.Stdio } {
         .Remove { id } => ("removing", "rm -f", id.clone()),
         .Stop { id } => ("stopping", "stop", id.clone()),
     }
+    if id.is_empty() { return std.sys.Stdio.eprintln("release: the Linux container $BOX may be there still, and docker did not tell its id: docker container inspect $BOX says when it was made; by hand: docker rm -f and that id") }
     try {
         // It is looked at again and acted on by its id: another may have its name by now.
         let .Some(it) = box_seen(true)? else { return }
-        if !it.is_ours || !id.is_empty() && it.id != id || was is .Stop { .. } && !it.is_running { return }
-        id = it.id.clone()
+        if !it.is_ours || it.id != id || was is .Stop { .. } && !it.is_running { return }
         let args = command.split(" ")
-        args.push(it.id.clone())
+        args.push(id.clone())
         // A stdout that is gone keeps nobody from it.
         let _ = (try say("$verb the Linux container $BOX, which this run started")).is_ok()
         ran(Call { program: "docker", args, seconds: 60, is_cleanup: true })?
         ()
-    } catch { Refused { why } => std.sys.Stdio.eprintln("release: the Linux container $BOX may still be there as this run left it: $why; ${if id.is_empty() { "docker container inspect $BOX says whether it is there and when it was made" } else { "by hand: docker $command $id" }}") }
+    } catch { Refused { why } => std.sys.Stdio.eprintln("release: the Linux container $BOX may still be there as this run left it: $why; by hand: docker $command $id") }
 }
 
 /// The container of that name, if there is one. Only docker's own word says that there is none: one that was missed would be removed at the end.

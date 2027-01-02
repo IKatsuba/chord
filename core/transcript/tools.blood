@@ -165,7 +165,16 @@ fn Transcript.merge_call(mut t: Transcript, turn: str, move change: CallChange) 
     t.tie_waiting(t.entries.len() - 1)
 }
 
+/// Whether it ends the command of the call as Codex's adapter does, with no output for a terminal. A command that it shows no terminal
+/// for, such as a search, has its exit code in `rawOutput`.
+priv fn CallChange.ends_command(c: CallChange) -> bool {
+    if c.status != .Some("completed") && c.status != .Some("failed") || c.whole.is_some() || c.more.is_some() { return false }
+    if c.exit is .Some(exit) { return exit.id == c.id }
+    if c.raw_output is .Some(json) { json.starts_with("{\"exit_code\":") } else { false }
+}
+
 priv fn ToolCall.merge(mut c: ToolCall, move change: CallChange) {
+    let ends_command = change.ends_command()
     if !change.title.is_empty() { c.title = std.mem.replace(mut change.title, "") }
     if !change.kind.is_empty() { c.kind = std.mem.replace(mut change.kind, "") }
     if move change.status is .Some(status) { if is_forward(c.status, status) { c.status = .Some(move status) } }
@@ -177,7 +186,7 @@ priv fn ToolCall.merge(mut c: ToolCall, move change: CallChange) {
     if change.is_cut { c.is_cut = true }
     if move change.content is .Some(content) {
         for each in content { if each is .Terminal { id } { let _ = c.terminal(id) } }
-        c.content = if c.takes_rest(content) { [] } else { move content }
+        c.content = if ends_command && c.takes_rest(content) { [] } else { move content }
     }
     // In this order: one update may carry the last of the output and the exit together.
     if move change.folder is .Some(folder) {
@@ -203,7 +212,7 @@ priv fn ToolCall.merge(mut c: ToolCall, move change: CallChange) {
     }
 }
 
-/// Codex's adapter gives the whole output as the call's text where its terminal got only a part of it. It goes into the terminal then,
+/// Codex's adapter ends a command with the whole output as the call's text where its terminal got only a part of it. It goes into the terminal then,
 /// or what both have would be shown twice. False where the text is anything else.
 priv fn ToolCall.takes_rest(mut c: ToolCall, content: Vec<Content>) -> bool {
     let .Some(at) = c.places.get_cloned(c.id) else { return false }

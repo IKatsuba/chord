@@ -61,6 +61,31 @@ test "the whole output that comes as text after a part of it takes the part's pl
     assert content == 0 && text.ends_with("line\nend") && text.len() < long.len()
 }
 
+/// The same where the update with the text "1 of 10" has these fields too, and the terminal had "1" and gets "2" after it.
+priv fn went_on(fields: str) -> (str, u64) needs { std.test.Asserts } fails { std.json.Bad } {
+    let t = Transcript.new()
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"a\",\"data\":\"1\"}}")?
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"1 of 10\"}}]$fields")?
+    told(mut t, "t1", "\"toolCallId\":\"a\",\"_meta\":{\"terminal_output_delta\":{\"terminal_id\":\"a\",\"data\":\"2\"}}")?
+    if t.entries[0].body is .Tool { call } { (call.terminals[0].screen.text(), call.content.len()) } else { ("", 0) }
+}
+
+test "only the end of a command puts text into its terminal" {
+    let exit = "\"terminal_exit\":{\"terminal_id\":\"a\",\"exit_code\":0}"
+    for fields in [
+        "",
+        ",\"status\":\"in_progress\"",
+        ",\"status\":\"in_progress\",\"_meta\":{$exit}",
+        ",\"status\":\"completed\"",
+        ",\"status\":\"completed\",\"rawOutput\":{\"text\":\"x\"}",
+        ",\"status\":\"completed\",\"_meta\":{\"terminal_exit\":{\"terminal_id\":\"b\",\"exit_code\":0}}",
+    ] { assert went_on(fields)? == ("12", 1) }
+    let output = "\"terminal_output_delta\":{\"terminal_id\":\"a\",\"data\":\"!\"}"
+    assert went_on(",\"status\":\"completed\",\"_meta\":{$output,$exit}")? == ("1!2", 1)
+    // Codex's two ends: of a command with a terminal, and of one without.
+    for fields in [",\"status\":\"completed\",\"rawOutput\":null,\"_meta\":{$exit}", ",\"status\":\"failed\",\"rawOutput\":{\"exit_code\":1}"] { assert went_on(fields)? == ("1 of 102", 0) }
+}
+
 test "text that is not the whole of a terminal's output stays beside it" {
     assert ended_with("one", "one")? == ("one", 1)
     assert ended_with("one", "Exit: one")? == ("one", 1)
